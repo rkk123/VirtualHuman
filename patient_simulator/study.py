@@ -103,8 +103,10 @@ TOPICS: dict[str, dict[str, str]] = {
                     "answer": r"coach|walking plan|step counter|wristband|phone call|questionnaire"},
     "visits": {"mention": r"visits?|come in|how often|\btimes\b|months?|weeks?|schedule|saturday|weekday",
                "answer": rf"\b{_NUM}\b[^.?!]{{0,30}}\b(visits?|times)\b|every (month|week)|once a (month|week)|months? (1|one)"},
-    "costs": {"mention": r"\bcosts?\b|pay for|\bfree\b|charge|insurance|bill|out of pocket|expens",
-              "answer": r"no cost|won't cost|doesn't cost|\bfree\b|not (be )?charged|don't have to pay|won't have to pay|at no cost|not bill"},
+    "costs": {"mention": r"\bcosts?\b|\bpay\b|\bfree\b|charge|insurance|bill|out of pocket|expens",
+              "answer": r"no cost|won't cost|doesn't cost|wouldn't cost|\bfree\b|not (be )?charged|no charge|"
+                        r"(don't|won't|wouldn't|will not|would not) (have to )?pay|pay nothing|nothing (comes )?out of pocket|"
+                        r"nothing to pay|at no cost|not bill"},
     "compensation": {"mention": r"gift cards?|compensat|get paid|paid for your time|\$\s?\d+",
                      "answer": r"\$\s?\d+|gift cards?"},
     "placebo": {"mention": r"placebo|random|coin|group|usual care|fake pill|sugar pill",

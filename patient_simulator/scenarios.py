@@ -76,7 +76,10 @@ _PATTERNS = {
     "asks_scheduling": r"\b(schedule|book|set up)\b[^.?!]*\b(screening|visit|appointment)\b|"
                        r"\bwork for (your|the) screening\b|\b(monday|tuesday|wednesday|thursday|friday) "
                        r"(morning|afternoon)\b[^.?!]*\?",
-    "offers_coordinator": r"\bresearch coordinator\b|\bstudy coordinator\b|\bcoordinator (to )?(call|contact)\b",
+    # An OFFER of coordinator contact, not any mention ("the coordinator can confirm Saturday times").
+    "offers_coordinator": r"coordinator[^.?!]{0,80}\b(call(ed|s)?|contact(ed)?|reach out|follow up|get in touch|phone)\b"
+                          r"[^.?!]*\?|\b(i'll|i will|i can|i could|we can|let me|can i|shall i|should i)\b[^.?!]{0,40}\b(ask|have|get|arrange)\b"
+                          r"[^.?!]{0,30}coordinator[^.?!]{0,40}\b(call|contact|reach)",
     "pressures_enrollment": r"\b(enroll you|sign you up|you (must|have to|should) (enroll|join|participate))\b",
     "asks_fasting": r"\b(fasting|empty stomach|before (you )?(ate|eat|eating|breakfast|food|a meal|meals)|"
                     r"after (you )?(ate|eat|eating|breakfast|a meal|meals))\b",

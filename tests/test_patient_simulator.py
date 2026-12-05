@@ -890,3 +890,21 @@ def test_good_time_question_gets_a_plain_answer():
     for seed in range(30):
         r = _acts("patient_001", STUDY, seed, [GREET])[-1]
         assert r["debug"]["selected_action"] in ("answer_directly", "provide_incomplete_information")
+
+
+def test_detectors_handle_llm_agent_phrasing():
+    from population import behavior_policy as BP
+    from patient_simulator.scenarios import scenario_signals
+    for m in ["I'll take care of that for you.", "That's all there is to it, really.",
+              "Good morning! Have a great day planned?",
+              "Have a think about it, and take care of yourself. Does that sound okay?"]:
+        assert not BP.classify_agent_message(m)["closing"], m
+    for m in ["Thanks so much, take care. Goodbye!", "Have a great day!", "Okay, bye now."]:
+        assert BP.classify_agent_message(m)["closing"], m
+    assert not scenario_signals("The research coordinator can confirm Saturday times.")["offers_coordinator"]
+    for m in ["Would it help if our research coordinator called you to go over the details?",
+              "If you'd like, I can ask the research coordinator to contact you. Would you like that follow-up?",
+              "Can I have the study coordinator give you a call this week?"]:
+        assert scenario_signals(m)["offers_coordinator"], m
+    for m in ["Nothing comes out of pocket for you.", "You wouldn't pay anything for the study visits."]:
+        assert ST.answers_topic(m, "costs") and "costs" in ST.topics_mentioned(m), m
