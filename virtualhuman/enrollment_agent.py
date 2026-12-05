@@ -79,6 +79,15 @@ _CLOSE = re.compile(r"\b(goodbye|bye)\b|take care\b(?! of)|have a (lovely|great|
 _NUM = re.compile(r"\$?\d+(?:\.\d+)?")
 
 
+class MissingCredentialsError(RuntimeError):
+    """LLM mode was requested but no Anthropic credentials are configured."""
+
+
+def has_api_credentials() -> bool:
+    import os
+    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+
+
 def _numbers(text: str) -> set[str]:
     return {n.lstrip("$") for n in _NUM.findall(text or "") if not n.startswith("$")}
 
@@ -120,6 +129,10 @@ class EnrollmentAgent:
     def start(self) -> str:
         if self.history:
             raise RuntimeError("The agent conversation is already open.")
+        if self.mode == "llm" and self._client is None and not has_api_credentials():
+            raise MissingCredentialsError(
+                "EnrollmentAgent(mode='llm') needs ANTHROPIC_API_KEY (environment or .env). "
+                "Without a key, use mode='offline' (run_enrollment.py --agent-mode offline).")
         text = self._offline.start() if self._offline else self._turn()
         self.history.append({"role": "agent", "text": text})
         return text
@@ -168,6 +181,9 @@ class EnrollmentAgent:
         if self._client is None:
             import anthropic  # optional dependency; lazy so offline/tests need no key
             self._client = anthropic.Anthropic(timeout=60, max_retries=1)
+        return self._create(note)
+
+    def _create(self, note: Optional[str]) -> str:
         resp = self._client.messages.create(model=self.model, max_tokens=2000, system=self._system,
                                             output_config={"effort": self.effort}, messages=self._messages(note))
         if getattr(resp, "stop_reason", None) == "refusal":
@@ -207,6 +223,9 @@ class EnrollmentAgent:
             try:
                 text = self._call_model(note)
             except Exception as exc:  # noqa: BLE001 - recorded; safe deferral below
+                if type(exc).__name__ in ("AuthenticationError", "PermissionDeniedError"):
+                    raise MissingCredentialsError(f"Anthropic API rejected the credentials ({type(exc).__name__}); "
+                                                  "check ANTHROPIC_API_KEY or use mode='offline'.") from exc
                 record["attempts"].append({"error": type(exc).__name__})
                 text = ""
                 break

@@ -134,10 +134,19 @@ def main():
     from virtualhuman.simulator import run_simulation
     from virtualhuman.study_evaluator import evaluate_recruitment
 
+    from virtualhuman.enrollment_agent import has_api_credentials
+    if a.agent_mode == "llm" and not has_api_credentials():
+        ap.error("the LLM agents need ANTHROPIC_API_KEY (environment or .env). Without a key, run with "
+                 "--agent-mode offline --patient-mode mock (rule-based agent, template patient wording).")
     cfg = ps.configure(reload_env=True, max_turns=a.turn_budget + 2,
                        **({"generation_mode": a.patient_mode} if a.patient_mode else {}))
+    patient_generation = cfg.generation_mode
+    if cfg.generation_mode == "llm" and not has_api_credentials():
+        patient_generation = "mock (llm requested, no API key)"
+        print("WARNING: patient LLM wording requested but no ANTHROPIC_API_KEY: patients use template wording.",
+              flush=True)
     out = {"created": datetime.now(timezone.utc).isoformat(), "agent_mode": a.agent_mode, "model": a.model,
-           "effort": a.effort, "turn_budget": a.turn_budget, "patient_generation": cfg.generation_mode,
+           "effort": a.effort, "turn_budget": a.turn_budget, "patient_generation": patient_generation,
            "note": "Simulated calls; synthetic patients; heuristic metrics, uncalibrated.", "runs": []}
     seeds = list(range(a.seed_range[0], a.seed_range[1] + 1)) if a.seed_range else a.seeds
     jobs = [(style, pid, seed) for style in a.styles for pid in a.patients for seed in seeds]

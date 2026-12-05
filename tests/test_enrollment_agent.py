@@ -136,3 +136,12 @@ def test_runner_scores_with_krishnas_study_evaluator():
                               run["private"]["patient_debug"], "patient_002")
     s = eval_summary(ev)
     assert s["accuracy"] in ("met", "not_met", "unknown") and s["critical_failures"] == 0
+
+
+def test_llm_agent_without_key_fails_fast_instead_of_deferring(monkeypatch):
+    from virtualhuman.enrollment_agent import MissingCredentialsError
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    with pytest.raises(MissingCredentialsError, match="offline"):
+        EnrollmentAgent("skilled", "patient_003").start()
+    assert EnrollmentAgent("skilled", "patient_003", mode="offline").start()   # offline needs no key
