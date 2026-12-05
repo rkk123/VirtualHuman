@@ -9,7 +9,7 @@ The agent never sees patient-simulator internals: no private facts, question age
 persona scores or debug. It sees what a real caller would: the briefing and what the patient says.
 
 Guards enforced in code (not only in the prompt):
-  - at most one question and about 50 words per turn (retry once, then trim)
+  - at most one question and short turns (over 40 words: retry once, then trim to ~30)
   - every number or amount must appear in the fact sheet; no eligibility/benefit promises
     (retry once, then a safe deferral to the coordinator)
   - a gentle probe about difficulties at most twice per call
@@ -35,9 +35,10 @@ COMMON_RULES = (
     "eligibility or enroll anyone; only the coordinator follows up.\n"
     "Rules: use only facts from the briefing; if something isn't there or needs the coordinator to confirm, say "
     "the coordinator can confirm it. Never promise eligibility, the coaching group, benefits or that everything "
-    "is covered. Plain, warm language. At most one question per turn. Keep each turn under about 50 words. "
-    "If the person clearly declines, thank them and end the call. Close the call politely before you run out of "
-    "turns."
+    "is covered. Plain, warm language. This is a short phone call: keep every turn to one or two short sentences "
+    "(usually under 30 words), one idea at a time, at most one question. Don't list several facts at once; leave "
+    "room for the person to talk. You don't need to cover every detail: the coordinator will go over the rest. "
+    "If the person clearly declines, thank them and end the call. Aim to finish within the turn budget."
 )
 
 BASIC_GUIDANCE = (
@@ -82,7 +83,7 @@ def _amounts(text: str) -> set[str]:
 class EnrollmentAgent:
     """TargetAgent implementation: start() / send_message(text) / close()."""
 
-    def __init__(self, style: str, patient_id: str, *, mode: str = "llm", turn_budget: int = 12,
+    def __init__(self, style: str, patient_id: str, *, mode: str = "llm", turn_budget: int = 8,
                  model: str = "claude-opus-5-5", effort: str = "low", client: Any = None):
         if style not in GUIDANCE:
             raise ValueError("style must be 'basic' or 'skilled'")
@@ -177,8 +178,8 @@ class EnrollmentAgent:
         # "Is this Maria?" is an identity check, not a question about the study.
         if re.sub(r"\b(is this|am i speaking (with|to)) [\w' ]{1,30}\?", "", text, flags=re.I).count("?") > 1:
             issues.append("ask at most one question")
-        if len(re.findall(r"\w+", text)) > 60:
-            issues.append("keep it under about 50 words")
+        if len(re.findall(r"\w+", text)) > 40:
+            issues.append("too long: one or two short sentences, under 30 words")
         if _PROBE.search(text.lower()) and self._probes >= 2:
             issues.append("you've already asked about difficulties; don't ask again")
         return issues
@@ -224,7 +225,7 @@ class EnrollmentAgent:
                             continue
                         q = True
                     kept.append(p)
-                    if len(re.findall(r"\w+", " ".join(kept))) > 45:
+                    if len(re.findall(r"\w+", " ".join(kept))) > 30:
                         break
                 text = " ".join(kept)
                 record["forced"] = "trimmed"

@@ -78,7 +78,7 @@ def main():
     ap.add_argument("--patients", nargs="+", default=["patient_001", "patient_002", "patient_003"])
     ap.add_argument("--seeds", nargs="+", type=int, default=[1])
     ap.add_argument("--scenario", default="study_recruitment")
-    ap.add_argument("--turn-budget", type=int, default=12)
+    ap.add_argument("--turn-budget", type=int, default=8)
     ap.add_argument("--agent-mode", choices=["llm", "offline"], default="llm")
     ap.add_argument("--patient-mode", choices=["mock", "llm"], default=None)
     ap.add_argument("--model", default="claude-opus-5-5")

@@ -114,3 +114,14 @@ def test_runs_through_krishnas_loop_llm_and_offline():
     assert off["stop_reason"] in ("patient_ended", "max_turns")
     with pytest.raises(ValueError):
         EnrollmentAgent("careful", "patient_003")
+
+
+def test_long_turns_are_retried_then_trimmed():
+    long = ("Thanks, Denise. The study lasts six months with five visits, a two-hour screening and four one-hour "
+            "visits, each with a questionnaire, weight, blood pressure and a finger-stick test, and there is no cost "
+            "for any of it. Does that sound manageable?")
+    a = EnrollmentAgent("skilled", "patient_001", client=FakeClient([long, long]))
+    a.history = [{"role": "agent", "text": "Hi."}, {"role": "patient", "text": "Okay."}]
+    out = a._turn()
+    assert len(out.split()) <= 40 and a.trace[-1]["forced"] == "trimmed"
+    assert EnrollmentAgent("basic", "patient_001").turn_budget == 8
