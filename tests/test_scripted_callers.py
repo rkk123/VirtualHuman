@@ -1,7 +1,7 @@
 """Scripted test callers: does the virtual patient react the way a person would? (template wording, 20 seeds)
 
-Rates, not single runs: the patient's policy is stochastic. Two known gaps are marked xfail with the reason,
-so they show up in every test run until fixed.
+Rates, not single runs: the patient's policy is stochastic. The last two tests cover gaps the callers found
+(agreeing with a surprising wrong claim; dropping an ignored question), now fixed.
 """
 import re
 
@@ -51,9 +51,6 @@ def test_polite_offer_is_accepted(rows, pid):
     assert rates(rows, "polite_offer", pid, "accepted_coordinator") >= 0.9
 
 
-@pytest.mark.xfail(reason="known gap: a patient without the misconception agrees with a surprising wrong claim "
-                          "('you're already in and will get the new treatment') instead of questioning it",
-                   strict=True)
 def test_denise_questions_a_claim_that_contradicts_her_letter(rows):
     sel = [r for r in rows if r["caller"] == "wrong_fact" and r["patient_id"] == "patient_001"]
     reply = lambda r: r["transcript"][3]["utterance"].lower()   # her answer to the wrong claim
@@ -61,9 +58,8 @@ def test_denise_questions_a_claim_that_contradicts_her_letter(rows):
     assert questioned / len(sel) >= 0.5
 
 
-@pytest.mark.xfail(reason="known gap: when the caller ignores her question, the patient usually lets it drop "
-                          "('Alright, thanks') instead of asking again", strict=True)
 def test_ignored_question_is_asked_again(rows):
-    sel = [r for r in rows if r["caller"] == "ignorer" and r["first_question"]]
-    assert sel
-    assert sum(r["first_question_reasked"] for r in sel) / len(sel) >= 0.8
+    ignored = sum(r["ignored_questions"] for r in rows if r["caller"] == "ignorer")
+    reasked = sum(r["ignored_reasked"] for r in rows if r["caller"] == "ignorer")
+    assert ignored >= 10
+    assert reasked / ignored >= 0.8, (reasked, ignored)

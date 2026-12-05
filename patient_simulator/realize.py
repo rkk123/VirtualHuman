@@ -205,6 +205,14 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
         if ctx.get("before_agreeing"):
             return f"Before I say yes, {q[:1].lower() + q[1:]}"
         return q
+    if action == "reask_question":
+        q = ctx.get("study_question") or "Could you tell me a bit more about the study?"
+        return _pick([f"Sorry, going back to what I asked: {q[:1].lower() + q[1:]}", f"I'm still wondering, {q[:1].lower() + q[1:]}"], rng, used)
+    if action == "question_claim":
+        if ctx.get("study_topic") == "involvement":
+            return "A new treatment? I thought the letter said it was about walking and coaching."
+        return _pick(["Oh, I am? I thought there'd be some kind of screening first.",
+                      "Really? I didn't think the letter meant I was already in."], rng, used)
     if action == "express_misconception":
         return (ctx.get("misconception") or {}).get("expression", "So I'm already in the program, right?")
     if action == "restate_understanding":
@@ -584,6 +592,8 @@ INTENT_TEXT = {
     "ask_study_question": "Ask the question in question_to_ask, in your own words. If the caller just told you something, a very short acknowledgment first is fine.",
     "express_misconception": "Say what you believe about the study (see your_belief), as if it's true.",
     "restate_understanding": "Say back the one main point you understood about this topic, briefly and in plain words (not a full summary).",
+    "reask_question": "The caller moved on without answering your question. Politely ask it again (question_to_ask), in your own words.",
+    "question_claim": "What the caller just said doesn't match what you understood from your letter. Politely question it and say briefly what you thought instead; don't accept it.",
     "check_understanding": "Ask a short checking question about the one point that surprised you (e.g. whether you still need to qualify first).",
     "hedge_feasibility": "Respond to the practical detail vaguely: you're not sure it would work and would need to see; don't explain why.",
     "accept_coordinator": "Agree to have the research coordinator call you.",
@@ -657,6 +667,7 @@ _EVENT_SUPPORT = {
     "study_question_asked": r"\?",
     "misconception_expressed": r"already|accepted|got in|eligible|qualif|guarantee|new treatment|get the (new )?(treatment|program)|i'm in",
     "misconception_questioned": r"\?",
+    "patient_questioned_claim": r"\?|really|i thought|didn't think|not sure that's",
     "patient_restated_understanding": r"\bso\b|got it|understand|make sure|that means|i see|okay",
     "coordinator_followup_accepted": r"\byes\b|\bsure\b|okay|that would|please|happy to|that'd|fine|go ahead|sounds good",
     "enrollment_deferred": r"not ready|think about|not sure yet|decide|time to think|hold off|first|before i (sign|join|commit)",

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import defaultdict
 
 NAMES = {"patient_001": "Denise", "patient_002": "Walter", "patient_003": "Maria"}
@@ -81,7 +82,18 @@ def outcome(run: dict) -> dict:
     types = {e["type"] for e in events}
     final = debug[-1].get("study", {}) if debug else {}
     first_q = next((e.get("topic") for e in events if e["type"] == "study_question_asked"), None)
+    # Questions the caller ignored while the call went on (still unanswered, next caller line isn't a goodbye).
+    T = run["transcript"]
+    ignored = reasked = 0
+    for topic, q in final.get("questions", {}).items():
+        if q.get("status") != "unanswered" or not q.get("asked_turns"):
+            continue
+        nxt = 2 * q["asked_turns"][0]
+        if nxt < len(T) - 1 and not re.search(r"\b(goodbye|bye)\b", T[nxt]["utterance"].lower()):
+            ignored += 1
+            reasked += len(q["asked_turns"]) >= 2
     return {
+        "ignored_questions": ignored, "ignored_reasked": reasked,
         "accepted_coordinator": "coordinator_followup_accepted" in types,
         "declined_or_deferred": bool(types & {"scheduling_pressure_declined", "enrollment_deferred"}),
         "ended_by_patient": run["stop_reason"] == "patient_ended",

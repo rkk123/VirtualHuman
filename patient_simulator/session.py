@@ -246,7 +246,13 @@ _STUDY_TOUCH = re.compile(r"study|trial|program|research|interested|eligib|treat
 _ENGINE = {"check_understanding": "ask_clarification", "hedge_feasibility": "answer",
            "ask_study_question": "ask_clarification", "express_misconception": "answer",
            "restate_understanding": "confirm_understanding", "accept_coordinator": "answer",
-           "accept_coordinator_defer": "answer", "no_more_questions": "answer"}
+           "accept_coordinator_defer": "answer", "no_more_questions": "answer",
+           "question_claim": "ask_clarification", "reask_question": "ask_clarification"}
+# A caller claim that contradicts what the patient knows from the invitation ("you're already in", "you'll get
+# the new treatment"). Patients who don't hold that belief question it instead of agreeing.
+_SURPRISING_CLAIM = re.compile(
+    r"you('re| are) (already |now |all )?(in the study|in the program|enrolled|accepted|eligible|signed up|qualified)|"
+    r"you('ll| will) (definitely )?(get|receive|be getting|start) (the |a |that )?new (treatment|medicine|medication|drug|pill)")
 
 
 def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict, turn: int):
@@ -260,12 +266,25 @@ def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict,
         return "restate_understanding", "eligibility"
     if mis and mis["status"] == "held" and _STUDY_TOUCH.search(low) and not re.search(r"good time|few minutes", low):
         return "express_misconception", "eligibility"
+    claim = _SURPRISING_CLAIM.search(low)
+    believes = mis and mis["status"] in ("held", "expressed", "reinforced")
+    questioned = sum(1 for t in s.history if t.get("role") == "patient" and t.get("action") == "question_claim")
+    if claim and not believes and questioned < 2:
+        return "question_claim", ("involvement" if re.search(r"new (treatment|medicine|medication|drug|pill)", claim.group(0))
+                                  else "eligibility")
     if sig.get("offers_coordinator"):
         q = st.next_question(turn, before_agreeing_only=True)
         if q:
             return "ask_study_question", q["topic"]
         defer = st.persona.get("disposition") == "accept_followup_defer_enrollment"
         return ("accept_coordinator_defer" if defer else "accept_coordinator"), "coordinator"
+    # The caller moved on without answering the question the patient just asked: ask it again, once.
+    lq = st.questions.get(st.last_asked_topic) if st.last_asked_topic else None
+    if (lq and lq["status"] == "unanswered" and len(lq["asked_turns"]) == 1 and lq["asked_turns"][-1] == turn - 1
+            and st.last_asked_topic not in changes.get("answered", []) + changes.get("partially_answered", [])
+            and (not low.rstrip().endswith("?") or _INVITES_QUESTIONS.search(low))):
+        s.state["trust"] = max(0.0, s.state["trust"] - 0.05)      # being ignored costs a little trust
+        return "reask_question", st.last_asked_topic
     if _INVITES_QUESTIONS.search(low):
         q = st.next_question(turn)
         return ("ask_study_question", q["topic"]) if q else ("no_more_questions", None)
@@ -347,7 +366,7 @@ def _turn_plan(s: PatientSession, action: str, secondary: Optional[str], draft: 
         "turn_context": _turn_context(s, agent_message, ctx),
         "your_intent": intent,
         "then_also": R.INTENT_TEXT.get(secondary) if secondary else None,
-        "question_to_ask": ctx.get("study_question") if "ask_study_question" in (action, secondary) else None,
+        "question_to_ask": ctx.get("study_question") if {"ask_study_question", "reask_question"} & {action, secondary} else None,
         "your_belief": (s.study.misconception["belief"] if s.study and s.study.misconception
                         and s.study.misconception["status"] in ("held", "expressed", "reinforced") else None),
         "fallback_wording_do_not_copy": draft,
@@ -375,8 +394,10 @@ def _planned_events(s: PatientSession, action: str, secondary: Optional[str], to
                     released_ids: set, turn: int) -> list:
     ev = []
     acts = {action, secondary}
-    if "ask_study_question" in acts:
+    if acts & {"ask_study_question", "reask_question"}:
         ev.append({"type": "study_question_asked", "topic": topic, "turn": turn})
+    if "question_claim" in acts:
+        ev.append({"type": "patient_questioned_claim", "topic": topic, "turn": turn})
     for i in sorted(released_ids):
         if i.startswith("private_fact_") and i not in s.disclosed_fact_ids:
             ev.append({"type": "concern_disclosed", "topic": barrier_label(
@@ -561,7 +582,7 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     events = [e for e in events if R.event_supported(e, utterance)]
     if s.study:
         for a_ in (action, secondary):
-            if a_ == "ask_study_question" and study_topic in s.study.questions:
+            if a_ in ("ask_study_question", "reask_question") and study_topic in s.study.questions:
                 s.study.mark_asked(study_topic, turn)
         if s.study.misconception and action == "express_misconception":
             s.study.misconception["status"] = "expressed"
