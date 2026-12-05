@@ -1,1 +1,6 @@
 # The mock demo and unit tests use only the Python standard library.
+pydantic>=2
+pandas
+pytest
+# optional: LLM wording for patient replies (PATIENT_SIM_MODE=llm)
+# anthropic

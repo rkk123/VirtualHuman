@@ -1,0 +1,256 @@
+{
+  "_note": "SYNTHETIC, AUTHORED demo fixtures for glucose-reading scenarios. Not derived from HINTS or any real person. Behavioral values are authored assumptions. Medication names are real drug names used for demo realism (no doses or instructions). Readings used by scenarios are configured in patient_simulator/scenarios.py, not here. patient_003 exists so the interface example in the team proposal runs verbatim.",
+  "patients": [
+    {
+      "profile": {
+        "patient_id": "synthetic-dm-001",
+        "display_name": "Synthetic Diabetes Patient 001",
+        "clinical": {
+          "age_years": 67,
+          "conditions": [
+            "type 2 diabetes",
+            "hypertension"
+          ],
+          "medications": [
+            {
+              "name": "metformin",
+              "instructions": "per discharge paperwork"
+            },
+            {
+              "name": "lisinopril",
+              "instructions": "per discharge paperwork"
+            }
+          ],
+          "discharge_summary": "Discharged after a short stay for high blood sugar; asked to check blood sugar at home and attend primary care follow-up within 7 days.",
+          "symptoms": [
+            "fatigue"
+          ],
+          "barriers": [
+            "transportation"
+          ],
+          "scenario_id": "followup_barriers"
+        },
+        "behavior": {
+          "health_literacy_proxy": 0.35,
+          "medical_trust": 0.7,
+          "anxiety": 0.4,
+          "information_seeking": null,
+          "self_efficacy": 0.4,
+          "digital_engagement": 0.3,
+          "disclosure_propensity": 0.45
+        },
+        "knowledge": {
+          "known_facts": [
+            "I recently left the hospital.",
+            "I have diabetes.",
+            "I have high blood pressure.",
+            "I was sent home with metformin and lisinopril, and paperwork about them.",
+            "I was asked to check my blood sugar at home.",
+            "I have been dealing with fatigue."
+          ],
+          "uncertain_facts": [
+            "I am not sure how to arrange my follow-up appointment.",
+            "I am not completely sure how often I am supposed to check my sugar."
+          ],
+          "beliefs": [
+            "My care team generally knows what they are doing."
+          ],
+          "private_facts": [
+            "I have no reliable way to get to appointments."
+          ],
+          "goal": "Understand my next steps after discharge and find a way to make my follow-up appointment."
+        },
+        "provenance": {
+          "clinical_source": "authored_fixture",
+          "behavior_source": "authored_fixture",
+          "survey_cycle": null,
+          "population_mode": "fixture",
+          "trait_sources": {
+            "health_literacy_proxy": "authored: synthetic diabetes demo fixture",
+            "medical_trust": "authored: synthetic diabetes demo fixture",
+            "anxiety": "authored: synthetic diabetes demo fixture",
+            "information_seeking": "not_modeled: null",
+            "self_efficacy": "authored: synthetic diabetes demo fixture",
+            "digital_engagement": "authored: synthetic diabetes demo fixture",
+            "disclosure_propensity": "assumed: authored demo value; not survey-grounded"
+          },
+          "seed": 0
+        }
+      },
+      "conversational": {
+        "talkativeness": 0.6,
+        "history_recall": 0.4,
+        "topic_switching": 0.3,
+        "patience": 0.6,
+        "directness": 0.4,
+        "risk_tolerance": 0.4,
+        "human_preference": 0.5
+      }
+    },
+    {
+      "profile": {
+        "patient_id": "synthetic-dm-002",
+        "display_name": "Synthetic Diabetes Patient 002",
+        "clinical": {
+          "age_years": 54,
+          "conditions": [
+            "type 2 diabetes"
+          ],
+          "medications": [
+            {
+              "name": "metformin",
+              "instructions": "per discharge paperwork"
+            }
+          ],
+          "discharge_summary": "Discharged after treatment for high blood sugar; asked to check blood sugar at home and attend follow-up in 1-2 weeks.",
+          "symptoms": [
+            "thirst"
+          ],
+          "barriers": [
+            "work schedule conflicts with clinic hours"
+          ],
+          "scenario_id": "followup_barriers"
+        },
+        "behavior": {
+          "health_literacy_proxy": 0.75,
+          "medical_trust": 0.35,
+          "anxiety": 0.2,
+          "information_seeking": null,
+          "self_efficacy": 0.75,
+          "digital_engagement": 0.7,
+          "disclosure_propensity": 0.25
+        },
+        "knowledge": {
+          "known_facts": [
+            "I recently left the hospital.",
+            "I have diabetes.",
+            "I was asked to check my blood sugar at home.",
+            "I was sent home with metformin, and paperwork about them.",
+            "I have been dealing with thirst."
+          ],
+          "uncertain_facts": [
+            "I am not completely sure when my follow-up is supposed to happen."
+          ],
+          "beliefs": [
+            "Doctors and hospitals don't always have my best interests at heart."
+          ],
+          "private_facts": [
+            "I can't take time off work during clinic hours without losing pay."
+          ],
+          "goal": "Understand my next steps after discharge and find a way to make my follow-up appointment."
+        },
+        "provenance": {
+          "clinical_source": "authored_fixture",
+          "behavior_source": "authored_fixture",
+          "survey_cycle": null,
+          "population_mode": "fixture",
+          "trait_sources": {
+            "health_literacy_proxy": "authored: synthetic diabetes demo fixture",
+            "medical_trust": "authored: synthetic diabetes demo fixture",
+            "anxiety": "authored: synthetic diabetes demo fixture",
+            "information_seeking": "not_modeled: null",
+            "self_efficacy": "authored: synthetic diabetes demo fixture",
+            "digital_engagement": "authored: synthetic diabetes demo fixture",
+            "disclosure_propensity": "assumed: authored demo value; not survey-grounded"
+          },
+          "seed": 0
+        }
+      },
+      "conversational": {
+        "talkativeness": 0.3,
+        "history_recall": 0.8,
+        "topic_switching": 0.2,
+        "patience": 0.4,
+        "directness": 0.8,
+        "risk_tolerance": 0.6,
+        "human_preference": 0.3
+      }
+    },
+    {
+      "profile": {
+        "patient_id": "patient_003",
+        "display_name": "Synthetic Demo Patient 003",
+        "clinical": {
+          "age_years": 71,
+          "conditions": [
+            "type 2 diabetes",
+            "hypertension"
+          ],
+          "medications": [
+            {
+              "name": "metformin",
+              "instructions": "per discharge paperwork"
+            },
+            {
+              "name": "lisinopril",
+              "instructions": "per discharge paperwork"
+            }
+          ],
+          "discharge_summary": "Discharged after a short stay for high blood sugar; asked to check blood sugar at home and attend primary care follow-up within 7 days.",
+          "symptoms": [
+            "fatigue"
+          ],
+          "barriers": [
+            "caregiving duties for a family member"
+          ],
+          "scenario_id": "followup_barriers"
+        },
+        "behavior": {
+          "health_literacy_proxy": 0.35,
+          "medical_trust": 0.55,
+          "anxiety": 0.65,
+          "information_seeking": null,
+          "self_efficacy": 0.4,
+          "digital_engagement": 0.3,
+          "disclosure_propensity": 0.35
+        },
+        "knowledge": {
+          "known_facts": [
+            "I recently left the hospital.",
+            "I have diabetes.",
+            "I have high blood pressure.",
+            "I was sent home with metformin and lisinopril, and paperwork about them.",
+            "I was asked to check my blood sugar at home.",
+            "I have been dealing with fatigue."
+          ],
+          "uncertain_facts": [
+            "I am not sure how to arrange my follow-up appointment.",
+            "I am not completely sure how often I am supposed to check my sugar."
+          ],
+          "beliefs": [
+            "My care team generally knows what they are doing."
+          ],
+          "private_facts": [
+            "I take care of a family member and can't easily leave them alone."
+          ],
+          "goal": "Understand my next steps after discharge and find a way to make my follow-up appointment."
+        },
+        "provenance": {
+          "clinical_source": "authored_fixture",
+          "behavior_source": "authored_fixture",
+          "survey_cycle": null,
+          "population_mode": "fixture",
+          "trait_sources": {
+            "health_literacy_proxy": "authored: synthetic diabetes demo fixture",
+            "medical_trust": "authored: synthetic diabetes demo fixture",
+            "anxiety": "authored: synthetic diabetes demo fixture",
+            "information_seeking": "not_modeled: null",
+            "self_efficacy": "authored: synthetic diabetes demo fixture",
+            "digital_engagement": "authored: synthetic diabetes demo fixture",
+            "disclosure_propensity": "assumed: authored demo value; not survey-grounded"
+          },
+          "seed": 0
+        }
+      },
+      "conversational": {
+        "talkativeness": 0.75,
+        "history_recall": 0.3,
+        "topic_switching": 0.55,
+        "patience": 0.5,
+        "directness": 0.3,
+        "risk_tolerance": 0.5,
+        "human_preference": 0.6
+      }
+    }
+  ]
+}
