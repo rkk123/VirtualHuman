@@ -755,8 +755,10 @@ def test_study_questions_do_not_reveal_hidden_concerns():
 
 
 def test_events_match_utterances_and_maria_concludes_with_followup_and_deferral():
+    # A caller who picks up her hint (rides) and answers her questions; ignoring the hint now lowers acceptance.
     msgs = [GREET, "Are you still interested in hearing about it?", EXPLAIN, VISITS,
-            "There's no cost to you for study visits, and you'd get a $40 gift card per visit.",
+            "The study can arrange free rides to visits, there's no cost to you for study visits, and you'd get a "
+            "$40 gift card per visit.",
             "Do you have any other questions?", OFFER, "Thank you, take care, goodbye!"]
     from patient_simulator import realize as R
     concluded = 0

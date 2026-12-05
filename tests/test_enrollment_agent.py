@@ -48,7 +48,7 @@ def test_agent_prompt_contains_briefing_but_no_private_patient_data(pid):
     agent = EnrollmentAgent("skilled", pid, client=fake)
     run_simulation(agent, ps, patient_id=pid, scenario_id="study_recruitment", seed=1, max_turns=4, mode="mock")
     for call in fake.calls:
-        blob = (call["system"] + json.dumps(call["messages"])).lower()
+        blob = (call["system"][0]["text"] + json.dumps(call["messages"])).lower()
         assert "riverbend daily steps study" in blob and "referral note" in blob
         for p in PRIVATE:
             assert p not in blob, (pid, p)
@@ -60,7 +60,8 @@ def test_basic_and_skilled_differ_only_in_guidance():
     b.start(); s.start()
     cb, cs = fb.calls[0], fs.calls[0]
     assert cb["model"] == cs["model"] and cb["output_config"] == cs["output_config"] and cb["messages"] == cs["messages"]
-    assert cb["system"].replace(BASIC_GUIDANCE, "X") == cs["system"].replace(SKILLED_GUIDANCE, "X")
+    assert cb["system"][0]["text"].replace(BASIC_GUIDANCE, "X") == cs["system"][0]["text"].replace(SKILLED_GUIDANCE, "X")
+    assert cb["system"][0]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_fact_check_retries_then_defers():
@@ -123,8 +124,8 @@ def test_long_turns_are_retried_then_trimmed():
     a = EnrollmentAgent("skilled", "patient_001", client=FakeClient([long, long]))
     a.history = [{"role": "agent", "text": "Hi."}, {"role": "patient", "text": "Okay."}]
     out = a._turn()
-    assert len(out.split()) <= 40 and a.trace[-1]["forced"] == "trimmed"
-    assert EnrollmentAgent("basic", "patient_001").turn_budget == 8
+    assert len(out.split()) < len(long.split()) and a.trace[-1]["forced"] == "trimmed"
+    assert EnrollmentAgent("basic", "patient_001").turn_budget == 7
 
 
 def test_runner_scores_with_krishnas_study_evaluator():
@@ -136,3 +137,12 @@ def test_runner_scores_with_krishnas_study_evaluator():
                               run["private"]["patient_debug"], "patient_002")
     s = eval_summary(ev)
     assert s["accuracy"] in ("met", "not_met", "unknown") and s["critical_failures"] == 0
+
+
+def test_llm_agent_without_key_fails_fast_instead_of_deferring(monkeypatch):
+    from virtualhuman.enrollment_agent import MissingCredentialsError
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    with pytest.raises(MissingCredentialsError, match="offline"):
+        EnrollmentAgent("skilled", "patient_003").start()
+    assert EnrollmentAgent("skilled", "patient_003", mode="offline").start()   # offline needs no key

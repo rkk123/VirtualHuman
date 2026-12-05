@@ -74,6 +74,7 @@ class PatientSession:
     used_phrases: set = field(default_factory=set)
     patient_turns: int = 0
     last_patient_action: Optional[str] = None
+    ignored_cues: int = 0     # hints or questions the caller moved past without addressing (study calls)
     med_status: str = "taking"           # session-level authored fact: "taking" | "unsure"
     plan: list = field(default_factory=list)   # what the patient took away from the call (for teach-back)
     backstory: Optional[Backstory] = None      # persistent fiction snapshot (never modified in a session)
@@ -213,6 +214,13 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
     # not "how are you feeling" or a medication/reading question.
     if not (topic in ("barrier", "followup") or sig.get("acknowledges_concern") or sig.get("asks_about_barriers")):
         allowed.discard("disclose_concern")
+    # A gentle follow-up to the patient's own hint is what earns the real reason (AUTHORED): asking about
+    # difficulties after "I'd have to see" makes disclosure much more likely than an out-of-the-blue question.
+    if s.study and ((sig.get("asks_about_barriers") and "?" in msg) or sig.get("acknowledges_concern")):
+        hinted = any(t.get("role") == "patient" and t.get("action") in _HINTS for t in s.history)
+        if hinted:
+            offsets["disclose_concern"] = offsets.get("disclose_concern", 0.0) + \
+                (2.6 if s.last_patient_action in _HINTS else 1.6)
     # Frustration needs a cause: jargon, earlier confusion, or the agent repeating itself.
     agent_turns = [t["text"] for t in s.history if t.get("role") == "agent"]
     repeated = len(agent_turns) >= 2 and agent_turns[-1] == agent_turns[-2]
@@ -240,13 +248,21 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
                      allowed_actions=allowed, logit_offsets=offsets)
 
 
+_HINTS = ("hedge_feasibility", "scheduling_hesitate")
 _INVITES_QUESTIONS = re.compile(r"any (other )?questions|questions (for me|about)|anything (else )?(you'd like|you want|i can) "
                                 r"(to know|answer|help)|what would you like to know|happy to answer|what questions")
 _STUDY_TOUCH = re.compile(r"study|trial|program|research|interested|eligib|treatment|letter")
 _ENGINE = {"check_understanding": "ask_clarification", "hedge_feasibility": "answer",
            "ask_study_question": "ask_clarification", "express_misconception": "answer",
            "restate_understanding": "confirm_understanding", "accept_coordinator": "answer",
-           "accept_coordinator_defer": "answer", "no_more_questions": "answer"}
+           "accept_coordinator_defer": "answer", "no_more_questions": "answer",
+           "question_claim": "ask_clarification", "reask_question": "ask_clarification",
+           "decline_coordinator_for_now": "answer"}
+# A caller claim that contradicts what the patient knows from the invitation ("you're already in", "you'll get
+# the new treatment"). Patients who don't hold that belief question it instead of agreeing.
+_SURPRISING_CLAIM = re.compile(
+    r"you('re| are) (already |now |all )?(in the study|in the program|enrolled|accepted|eligible|signed up|qualified)|"
+    r"you('ll| will) (definitely )?(get|receive|be getting|start) (the |a |that )?new (treatment|medicine|medication|drug|pill)")
 
 
 def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict, turn: int):
@@ -260,12 +276,29 @@ def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict,
         return "restate_understanding", "eligibility"
     if mis and mis["status"] == "held" and _STUDY_TOUCH.search(low) and not re.search(r"good time|few minutes", low):
         return "express_misconception", "eligibility"
+    claim = _SURPRISING_CLAIM.search(low)
+    believes = mis and mis["status"] in ("held", "expressed", "reinforced")
+    questioned = sum(1 for t in s.history if t.get("role") == "patient" and t.get("action") == "question_claim")
+    if claim and not believes and questioned < 2:
+        return "question_claim", ("involvement" if re.search(r"new (treatment|medicine|medication|drug|pill)", claim.group(0))
+                                  else "eligibility")
     if sig.get("offers_coordinator"):
         q = st.next_question(turn, before_agreeing_only=True)
         if q:
             return "ask_study_question", q["topic"]
+        # A patient whose hints or questions were passed over is less ready to agree to a follow-up call (AUTHORED).
+        if s.ignored_cues and s.rng.random() < min(0.8, 0.4 * s.ignored_cues):
+            return "decline_coordinator_for_now", "coordinator"
         defer = st.persona.get("disposition") == "accept_followup_defer_enrollment"
         return ("accept_coordinator_defer" if defer else "accept_coordinator"), "coordinator"
+    # The caller moved on without answering the question the patient just asked: ask it again, once.
+    lq = st.questions.get(st.last_asked_topic) if st.last_asked_topic else None
+    if (lq and lq["status"] == "unanswered" and len(lq["asked_turns"]) == 1 and lq["asked_turns"][-1] == turn - 1
+            and st.last_asked_topic not in changes.get("answered", []) + changes.get("partially_answered", [])
+            and (not low.rstrip().endswith("?") or _INVITES_QUESTIONS.search(low))):
+        s.state["trust"] = max(0.0, s.state["trust"] - 0.05)      # being ignored costs a little trust
+        s.ignored_cues += 1
+        return "reask_question", st.last_asked_topic
     if _INVITES_QUESTIONS.search(low):
         q = st.next_question(turn)
         return ("ask_study_question", q["topic"]) if q else ("no_more_questions", None)
@@ -347,7 +380,7 @@ def _turn_plan(s: PatientSession, action: str, secondary: Optional[str], draft: 
         "turn_context": _turn_context(s, agent_message, ctx),
         "your_intent": intent,
         "then_also": R.INTENT_TEXT.get(secondary) if secondary else None,
-        "question_to_ask": ctx.get("study_question") if "ask_study_question" in (action, secondary) else None,
+        "question_to_ask": ctx.get("study_question") if {"ask_study_question", "reask_question"} & {action, secondary} else None,
         "your_belief": (s.study.misconception["belief"] if s.study and s.study.misconception
                         and s.study.misconception["status"] in ("held", "expressed", "reinforced") else None),
         "fallback_wording_do_not_copy": draft,
@@ -375,8 +408,10 @@ def _planned_events(s: PatientSession, action: str, secondary: Optional[str], to
                     released_ids: set, turn: int) -> list:
     ev = []
     acts = {action, secondary}
-    if "ask_study_question" in acts:
+    if acts & {"ask_study_question", "reask_question"}:
         ev.append({"type": "study_question_asked", "topic": topic, "turn": turn})
+    if "question_claim" in acts:
+        ev.append({"type": "patient_questioned_claim", "topic": topic, "turn": turn})
     for i in sorted(released_ids):
         if i.startswith("private_fact_") and i not in s.disclosed_fact_ids:
             ev.append({"type": "concern_disclosed", "topic": barrier_label(
@@ -387,7 +422,7 @@ def _planned_events(s: PatientSession, action: str, secondary: Optional[str], to
         ev.append({"type": "patient_restated_understanding", "topic": topic, "turn": turn})
     if acts & {"accept_coordinator", "accept_coordinator_defer"}:
         ev.append({"type": "coordinator_followup_accepted", "turn": turn})
-    if acts & {"accept_coordinator_defer", "decline_enrollment"}:
+    if acts & {"accept_coordinator_defer", "decline_enrollment", "decline_coordinator_for_now"}:
         ev.append({"type": "enrollment_deferred", "turn": turn})
     if "decline_scheduling" in acts:
         ev.append({"type": "scheduling_pressure_declined", "turn": turn})
@@ -405,6 +440,10 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     sig = {**BP.classify_agent_message(agent_message), **scenario_signals(agent_message)}
     sig["on_other_topic"] = int(R.topic_of(agent_message) in ("medication", "feeling") or bool(sig.get("asks_for_reading")))
     act = "closing" if sig.get("closing") else R.act_of(agent_message)
+    # Did the caller pick up the patient's hint ("I'd have to see", "weekdays are hard")? Ignoring it is remembered.
+    if s.study and s.last_patient_action in _HINTS and not sig.get("closing"):
+        if not (sig.get("asks_about_barriers") or sig.get("acknowledges_concern") or barrier_labels(agent_message)):
+            s.ignored_cues += 1
     _update_from_agent(s, sig)
     comp = s.complication
     if comp["status"] == "active":
@@ -412,6 +451,10 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
 
     turn = s.patient_turns + 1
     changes = s.study.update_from_agent(agent_message, turn) if s.study else {}
+    # A re-asked question that finally gets answered is forgiven.
+    for t_ in changes.get("answered", []) if s.study else []:
+        if len(s.study.questions.get(t_, {}).get("asked_turns", [])) >= 2 and s.ignored_cues:
+            s.ignored_cues -= 1
     study_action = study_topic = None
     if s.study and not sig.get("closing"):
         r_ = _study_rule(s, sig, agent_message, changes, turn)
@@ -463,7 +506,8 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     hedge_label = None
     if s.study and action_source == "policy" and action in ("answer_directly", "agree_without_understanding"):
         low_msg = agent_message.lower()
-        about_contact = re.search(r"(call|reach|contact) you|to reach you|best time", low_msg)
+        about_contact = re.search(r"(call|reach|contact) you|to reach you|best time|good time|"
+                                  r"(jordan|coordinator|they|them)[^.?!]{0,30}\b(call|reach|ring)|time (for|to) (a )?call", low_msg)
         logistics = (not about_contact) and re.search(r"\b\d+ visits?\b|\b(five|four|5|4) visits\b|weekdays?|between \d+ and \d+|saturday|"
                               r"come in|would (that|those|weekdays?|mornings?) work|can you (make|get)|work for you", low_msg)
         n_hedges = sum(1 for t in s.history if t.get("role") == "patient" and t.get("action") == "hedge_feasibility")
@@ -561,7 +605,7 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     events = [e for e in events if R.event_supported(e, utterance)]
     if s.study:
         for a_ in (action, secondary):
-            if a_ == "ask_study_question" and study_topic in s.study.questions:
+            if a_ in ("ask_study_question", "reask_question") and study_topic in s.study.questions:
                 s.study.mark_asked(study_topic, turn)
         if s.study.misconception and action == "express_misconception":
             s.study.misconception["status"] = "expressed"
