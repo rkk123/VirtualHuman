@@ -20,7 +20,7 @@ Generated once and reused; never regenerated per turn or per simulation.
 
 CLI:
   python -m patient_simulator.backstory generate --ids vp-str-s42-001 [--mode llm|mock] [--force]
-  python -m patient_simulator.backstory show --id patient_003
+  python -m patient_simulator.backstory show --id synthetic-dm-003
 """
 from __future__ import annotations
 

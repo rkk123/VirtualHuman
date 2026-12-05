@@ -1,5 +1,5 @@
 {
-  "_note": "SYNTHETIC, AUTHORED demo fixtures for glucose-reading scenarios. Not derived from HINTS or any real person. Behavioral values are authored assumptions. Medication names are real drug names used for demo realism (no doses or instructions). Readings used by scenarios are configured in patient_simulator/scenarios.py, not here. patient_003 exists so the interface example in the team proposal runs verbatim.",
+  "_note": "SYNTHETIC, AUTHORED demo fixtures for glucose-reading scenarios. Not derived from HINTS or any real person. Behavioral values are authored assumptions. Medication names are real drug names used for demo realism (no doses or instructions). Readings used by scenarios are configured in patient_simulator/scenarios.py, not here. patient_003 is Maria, the clinical-trial outreach patient used by the team's simulation engine and rubric.",
   "patients": [
     {
       "profile": {
@@ -168,8 +168,8 @@
     },
     {
       "profile": {
-        "patient_id": "patient_003",
-        "display_name": "Synthetic Demo Patient 003",
+        "patient_id": "synthetic-dm-003",
+        "display_name": "Synthetic Diabetes Patient 003 (Margaret)",
         "clinical": {
           "age_years": 71,
           "conditions": [
@@ -249,6 +249,85 @@
         "patience": 0.5,
         "directness": 0.3,
         "risk_tolerance": 0.5,
+        "human_preference": 0.6
+      }
+    },
+    {
+      "profile": {
+        "patient_id": "patient_003",
+        "display_name": "Maria (synthetic, clinical trial outreach)",
+        "clinical": {
+          "age_years": 63,
+          "conditions": [
+            "type 2 diabetes"
+          ],
+          "medications": [
+            {
+              "name": "metformin",
+              "instructions": "per clinic instructions"
+            }
+          ],
+          "discharge_summary": "Not recently hospitalized. Expressed interest in a diabetes clinical trial at a routine clinic visit; screening visit not yet scheduled.",
+          "symptoms": [],
+          "barriers": [
+            "transportation",
+            "cost of taking part in the study"
+          ],
+          "scenario_id": "trial_transportation_barrier"
+        },
+        "behavior": {
+          "health_literacy_proxy": 0.5,
+          "medical_trust": 0.6,
+          "anxiety": 0.4,
+          "information_seeking": null,
+          "self_efficacy": 0.5,
+          "digital_engagement": 0.3,
+          "disclosure_propensity": 0.4
+        },
+        "knowledge": {
+          "known_facts": [
+            "I have diabetes.",
+            "I take metformin.",
+            "I told my clinic I was interested in a diabetes study.",
+            "Someone from the study was supposed to call me about a screening visit."
+          ],
+          "uncertain_facts": [
+            "I'm not sure exactly what the study involves.",
+            "I'm not sure what costs the study covers."
+          ],
+          "beliefs": [
+            "I'd like to help with research if I can."
+          ],
+          "private_facts": [
+            "I can't drive myself, and my daughter works during the week.",
+            "I'm worried about what I'd have to pay to be in the study."
+          ],
+          "goal": "Find out whether I can realistically take part in the study."
+        },
+        "provenance": {
+          "clinical_source": "authored_fixture",
+          "behavior_source": "authored_fixture",
+          "survey_cycle": null,
+          "population_mode": "fixture",
+          "trait_sources": {
+            "health_literacy_proxy": "authored: Maria clinical-trial fixture",
+            "medical_trust": "authored: Maria clinical-trial fixture",
+            "anxiety": "authored: Maria clinical-trial fixture",
+            "information_seeking": "not_modeled: null",
+            "self_efficacy": "authored: Maria clinical-trial fixture",
+            "digital_engagement": "authored: Maria clinical-trial fixture",
+            "disclosure_propensity": "assumed: authored demo value; not survey-grounded"
+          },
+          "seed": 0
+        }
+      },
+      "conversational": {
+        "talkativeness": 0.5,
+        "history_recall": 0.6,
+        "topic_switching": 0.2,
+        "patience": 0.6,
+        "directness": 0.35,
+        "risk_tolerance": 0.4,
         "human_preference": 0.6
       }
     }

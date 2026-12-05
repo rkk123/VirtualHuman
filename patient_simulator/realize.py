@@ -27,7 +27,8 @@ _TOPICS = [
     ("medication", r"\b(medicines?|medications?|meds|pills?|prescriptions?|metformin|lisinopril|inhaler|"
                    r"furosemide|carvedilol|atorvastatin|metoprolol|amlodipine|losartan|apixaban|aspirin|"
                    r"acetaminophen|alendronate|amoxicillin\S*|tiotropium|albuterol)\b"),
-    ("barrier", r"\b(hard for you|make it hard|hard to get|get to|getting to|transport|ride|afford|cost|anything( at all)? (that )?(might |could )?(get|stand) in the way|difficult)\b"),
+    ("barrier", r"\b(come in|hard for you|make it hard|hard to get|get to|getting to|transport|ride|afford|costs?|pay for|anything( at all)? (that )?(might |could )?(get|stand) in the way|difficult)\b"),
+    ("trial", r"\b(study|trial|screening|research|enroll\w*|participat\w*)\b"),
     ("followup", r"\b(appointment|follow[- ]?up|visit|schedule|book)\b"),
     ("feeling", r"\b(how are you|how have you been|feeling|how's it going|how is it going|doing since)\b"),
 ]
@@ -86,6 +87,7 @@ _PLAN_RULES = [
     (r"follow up with you about the meter|about the meter", "someone will call me about the meter"),
     (r"phone or video visit|help with getting there", "you'll look into a phone or video visit, or help getting there"),
     (r"nurse to call", "a nurse will call me back"),
+    (r"research coordinator|study coordinator", "the research coordinator will contact me"),
     (r"follow-up visit is planned for this week", "I'll go to my follow-up visit this week"),
 ]
 
@@ -184,6 +186,16 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
         return "The meter kept showing an error, so I haven't got a number."
     if action == "no_reading_available":
         return "I don't have any readings like that."
+    # ---- clinical-trial scenario actions ----
+    if action == "accept_coordinator_defer":
+        return _pick(["Yes, I'd like the coordinator to contact me. I'm not ready to enroll yet, though.",
+                      "That would help, yes. I'd like to talk to them first; I'm not ready to sign up yet."], rng, used)
+    if action == "decline_enrollment":
+        return "I'm sorry, I'm not ready to enroll. I'd like some time to think about it. Thank you for calling."
+    if action == "scheduling_hesitate":
+        return _pick(["I'm sorry, weekdays are difficult for me.", "Hmm, weekdays are hard for me right now."], rng, used)
+    if action == "decline_scheduling":
+        return "Thanks for checking. I'm not ready to schedule the screening right now."
     if action == "confirm_own_reading":
         return "Yes, that's mine. I took it this morning."
     if action == "reading_context_fasting":
@@ -267,6 +279,10 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
             return "I know I'm supposed to have a follow-up visit."
         if topic == "barrier":
             return _pick(["I think I can manage it.", "I should be okay getting there."], rng, used)
+        if topic == "trial":
+            if re.search(r"interested", focus_text(ctx["agent_message"]).lower()):
+                return "Yes, I'm still interested. It's just been hard to find a good time."
+            return _pick(["Yes, I think so.", "I'd like to, yes."], rng, used)
         if topic == "teachback":
             return "I need to get my follow-up visit set up and go through the paperwork about my medicines."
         q = focus_text(ctx["agent_message"]).lower()
@@ -287,7 +303,8 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
                 "medication": ("Not really, I think." if re.search(r"confusing|hard|trouble|problem",
                                                                      focus_text(ctx["agent_message"]).lower())
                                else "I've got them, yeah."),
-                "teachback": "Um, the follow-up, I think."}.get(topic, _pick(["Mm-hm.", "Yeah."], rng, used))
+                "teachback": "Um, the follow-up, I think.",
+                "trial": "I think so. It's just been a busy time."}.get(topic, _pick(["Mm-hm.", "Yeah."], rng, used))
     if action == "express_uncertainty":
         # Uncertainty about what was actually asked; never an unrelated worry.
         if topic == "medication":
@@ -295,7 +312,8 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
                 return "I'm not sure I'm taking them the right way, to be honest."
             return _pick(["I'm not completely sure what each one is for.",
                           "I think I'm doing it right, but I'm not totally sure."], rng, used)
-        keys = {"followup": ("follow-up", "appointment"), "barrier": ("follow-up", "appointment")}.get(topic, ())
+        keys = {"followup": ("follow-up", "appointment"), "barrier": ("follow-up", "appointment"),
+                "trial": ("study",)}.get(topic, ())
         unc = [u for u in know.get("uncertain_facts", []) if u not in used and any(k in u.lower() for k in keys)]
         if unc:
             used.add(unc[0])

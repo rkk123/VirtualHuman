@@ -36,8 +36,8 @@ from patient_simulator import realize as R
 from patient_simulator.config import SimulatorConfig, get_config
 from patient_simulator.backstory import Backstory, load_backstory
 from patient_simulator.registry import get_patient
-from patient_simulator.scenarios import (IncompatibleScenarioError, Scenario, ScenarioAction, get_scenario,
-                                         scenario_signals)
+from patient_simulator.scenarios import (IncompatibleScenarioError, Scenario, ScenarioAction, barrier_label,
+                                         barrier_labels, get_scenario, scenario_signals)
 
 
 class UnknownSessionError(KeyError):
@@ -296,6 +296,13 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
             engine_action = dec.engine_action
             policy_top = {a: round(p, 3) for a, p in sorted(dec.distribution.items(), key=lambda x: -x[1])[:3]}
 
+    # Disclose the private concern that matches the question (cost question -> cost concern), else the first one.
+    if target_fact:
+        wanted = set(barrier_labels(agent_message))
+        undisclosed = [f for f in s.profile["knowledge"].get("private_facts", []) if f not in s.state["disclosed_facts"]]
+        match = next((f for f in undisclosed if barrier_label(f) in wanted), None)
+        if match:
+            target_fact = match
     released_ids = set(released)
     if s.med_status == "unsure" and R.topic_of(agent_message) == "medication" and \
             ({"answer_directly", "express_uncertainty"} & {action, secondary}):
@@ -360,6 +367,8 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     s.last_patient_action = secondary or action
     if close_after:
         s.ended, s.end_reason = True, "agent_closed"
+    elif sa and sa.end:
+        s.ended, s.end_reason = True, "patient_declined"
     elif action == "end_conversation":
         s.ended, s.end_reason = True, ("agent_closed" if action_source == "closing_rule" else "patient_ended")
     elif s.patient_turns >= s.config.max_turns:
@@ -374,6 +383,9 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
         "complication_status": comp["status"],
         "complication_event": sa.event if sa else None,
         "disclosed_fact_ids": list(s.disclosed_fact_ids),
+        "disclosed_barrier_labels": [barrier_label(f) for f in s.state["disclosed_facts"]],
+        "new_barrier_labels": [barrier_label(s.profile["knowledge"]["private_facts"][int(i.split("_")[-1])])
+                               for i in new_ids if i.startswith("private_fact_")],
         "new_fact_ids": new_ids,
         "turn_index": s.patient_turns,
         "generation_mode": mode,

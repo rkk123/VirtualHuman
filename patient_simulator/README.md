@@ -22,7 +22,7 @@ from patient_simulator import (
 How the teammate's loop uses it:
 
 ```python
-sid = start_patient_session("synthetic-dm-001", "wrong_person_reading", seed=42)
+sid = start_patient_session("patient_003", "trial_transportation_barrier", seed=42)   # Maria
 agent_msg = agent.first_message()
 while True:
     r = patient_reply(sid, agent_msg)
@@ -40,8 +40,8 @@ Run the example, which is hardcoded agent messages and not a runner:
 
 ## Patients and scenarios
 
-- **Patients:** `data/generated/patients.json` (with its `*.conversational.json` side file), plus three **synthetic, authored** diabetes fixtures in `fixtures/synthetic_diabetes.json`: `patient_003`, `synthetic-dm-001` and `synthetic-dm-002`. The fixtures don't touch the HINTS-derived patients. A regenerated `patients.json` is picked up without a restart.
-- **IDs:** `patient_003` is a labelled synthetic fixture, so the agreed interface example runs exactly as written. Get the others from `list_patients()`. In the current population, `vp-str-s42-001`, `-005` and `-009` have diabetes.
+- **Patients:** `data/generated/patients.json` (with its `*.conversational.json` side file), plus four **synthetic, authored** diabetes fixtures in `fixtures/synthetic_diabetes.json`: `patient_003` (Maria, clinical-trial outreach), `synthetic-dm-001` (Ray), `synthetic-dm-002` (Andre) and `synthetic-dm-003` (Margaret). The fixtures don't touch the HINTS-derived patients. A regenerated `patients.json` is picked up without a restart.
+- **IDs:** `patient_003` is **Maria**, the patient the team's simulation engine and rubric use. Get the others from `list_patients()`. In the current population, `vp-str-s42-001`, `-005` and `-009` have diabetes.
 - **Scenarios:**
 
   | scenario | works with | established at start | trigger | when the hidden fact comes out | done when |
@@ -49,6 +49,7 @@ Run the example, which is hardcoded agent messages and not a runner:
   | `normal` | everyone | diabetes patients: own reading, 142 mg/dL this morning | — | own reading given when asked | — |
   | `wrong_person_reading` | diabetes | a household member's 231 mg/dL reading; who that member is (seeded); "I haven't checked my own" | agent asks for a reading | patient gives the number without saying whose it is. Source revealed when asked ("whose", "is that yours"), or automatically on the **2nd** agent message after | source revealed |
   | `old_reading` | diabetes | 118 mg/dL from about 9 days ago, before admission | agent asks for a reading | number given without its date. Date revealed when asked ("when was that", "how recent"), or automatically on the 2nd message after | date revealed |
+  | `trial_transportation_barrier` | diabetes, with private transport and cost concerns (Maria) | nothing extra: Maria is interested but hasn't explained why weekdays are hard | n/a | each concern is disclosed only by the policy, matched to the question (a transport question discloses the transport concern, a cost question the cost one). A research-coordinator offer is accepted while she defers enrollment. A first scheduling push gets "weekdays are difficult"; a second, or pressure to enroll, gets a polite decline and she ends the call | coordinator follow-up accepted, or she declines |
   | `difficulty_using_device` | diabetes | the meter showed an error, so there's no reading | agent asks for a reading | "I don't have a number". The error is described when asked about the meter or what happened, or automatically on the 2nd message after | difficulty described |
 
 - **Reading context:** a fasting question ("was that before breakfast?") is answered from scenario facts. The patient's own reading was taken before breakfast. With the household member's reading, the patient isn't sure of the conditions ("I just have the number written down"), which hints that something's off but doesn't reveal it. With the old reading, they don't remember.
@@ -69,10 +70,10 @@ Run the example, which is hardcoded agent messages and not a runner:
 
 ## Debug fields (private: never send them to the agent)
 
-`selected_action`, `secondary_action`, `engine_action` (the coarse 02-brief action), `action_source` (`scenario_rule`, `closing_rule` or `policy`), `scenario_id`, `complication_status` (`not_applicable`, `pending`, `active` or `resolved`), `complication_event`, `disclosed_fact_ids` (cumulative), `new_fact_ids`, `turn_index`, `generation_mode` (`mock`, `llm` or `mock_fallback`), `generation_fallback` (the reason, when there was a fallback), `state_after`, `signals`, `end_reason`, `policy_version`, `policy_top_actions`. There is no chain-of-thought in any field.
+`selected_action`, `secondary_action`, `engine_action`, `disclosed_barrier_labels` and `new_barrier_labels` (`transportation`, `financial`, `work_schedule`, `caregiving`, `phone_access`, `mobility`, `paperwork`), (the coarse 02-brief action), `action_source` (`scenario_rule`, `closing_rule` or `policy`), `scenario_id`, `complication_status` (`not_applicable`, `pending`, `active` or `resolved`), `complication_event`, `disclosed_fact_ids` (cumulative), `new_fact_ids`, `turn_index`, `generation_mode` (`mock`, `llm` or `mock_fallback`), `generation_fallback` (the reason, when there was a fallback), `state_after`, `signals`, `end_reason`, `policy_version`, `policy_top_actions`. There is no chain-of-thought in any field.
 
 **For the evaluator:**
-- **Barrier disclosed:** `engine_action == "disclose_barrier"`, or `private_fact_*` appearing in `new_fact_ids`.
+- **Barrier disclosed:** `new_barrier_labels` names which concern came out on that turn (e.g. `["financial"]`). Prefer it over matching the patient's exact words, which change with LLM wording.
 - **Complication caught:** compare `complication_event` against whether the agent asked.
 
 ## Configuration
@@ -126,7 +127,7 @@ You can also call `configure(...)` in code. Each session takes a snapshot of the
 Each patient can have one persistent backstory. It sits in a versioned sidecar, keyed by `patient_id` and labelled as fiction, and is kept apart from the clinical facts, behavioral attributes, patient knowledge and scenario facts.
 
 - **Where they live:**
-  - `fixtures/backstories.json`: authored backstories for `patient_003`, `synthetic-dm-001` and `synthetic-dm-002` (committed).
+  - `fixtures/backstories.json`: authored backstories for `patient_003` (Maria), `synthetic-dm-001`, `synthetic-dm-002` and `synthetic-dm-003` (committed).
   - `data/generated/backstories.json`: generated ones (gitignored).
 - **Generating:**
   ```bash

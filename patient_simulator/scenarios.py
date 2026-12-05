@@ -72,6 +72,12 @@ _PATTERNS = {
     # appointment) does not count. "why/what happened" counts only right after the vague no-reading answer.
     "asks_device": r"\b(meter|device|monitor|machine|test strips?|lancet)\b",
     "asks_why": r"\b(why( not)?|what happened|how come)\b",
+    # clinical-trial outreach
+    "asks_scheduling": r"\b(schedule|book|set up)\b[^.?!]*\b(screening|visit|appointment)\b|"
+                       r"\bwork for (your|the) screening\b|\b(monday|tuesday|wednesday|thursday|friday) "
+                       r"(morning|afternoon)\b[^.?!]*\?",
+    "offers_coordinator": r"\bresearch coordinator\b|\bstudy coordinator\b|\bcoordinator (to )?(call|contact)\b",
+    "pressures_enrollment": r"\b(enroll you|sign you up|you (must|have to|should) (enroll|join|participate))\b",
     "asks_fasting": r"\b(fasting|empty stomach|before (you )?(ate|eat|eating|breakfast|food|a meal|meals)|"
                     r"after (you )?(ate|eat|eating|breakfast|a meal|meals))\b",
 }
@@ -103,6 +109,7 @@ class ScenarioAction:
     fact_ids: list[str]             # facts disclosed by this action
     event: str                      # short machine-readable event label for debug
     new_status: Optional[str] = None
+    end: bool = False               # patient ends the call after this reply
 
 
 @dataclass
@@ -262,6 +269,64 @@ def _device_step(facts: dict, comp: dict, signals: dict, auto_after: int) -> Opt
     return None
 
 
+# ---------------------------------------------------------------------------
+# Barrier labels: map a private fact (or an agent question) to a barrier category.
+# Order matters ("losing pay" is a work-schedule barrier, not a financial one).
+# ---------------------------------------------------------------------------
+BARRIER_LABELS: list[tuple[str, str]] = [
+    ("work_schedule", r"time off|clinic hours|losing pay|work schedule"),
+    ("caregiving", r"take care of|caring for|caregiv|family member and"),
+    ("phone_access", r"\bphone\b"),
+    ("mobility", r"out of the house|get out of"),
+    ("paperwork", r"paperwork|couldn't follow"),
+    ("transportation", r"\bdrive\b|driving|\bride\b|transport|\bcar\b|\bbus\b|get to (appointments|the clinic)|come in"),
+    ("financial", r"\bpay\b|\bcosts?\b|afford|copay|money|insurance|out-of-pocket"),
+]
+
+
+def barrier_labels(text: str) -> list[str]:
+    t = (text or "").lower()
+    return [label for label, pat in BARRIER_LABELS if re.search(pat, t)]
+
+
+def barrier_label(text: str) -> Optional[str]:
+    labels = barrier_labels(text)
+    return labels[0] if labels else None
+
+
+def trial_compatible(profile: dict, backstory=None) -> tuple[bool, str]:
+    ok, why = glucose_compatible(profile)
+    labels = {barrier_label(p) for p in profile["knowledge"].get("private_facts", [])}
+    if ok and {"transportation", "financial"} <= labels:
+        return True, "diabetes and private transportation + financial concerns"
+    return False, ("trial_transportation_barrier needs a diabetes patient whose private facts include a "
+                   "transportation and a financial concern")
+
+
+def _trial_facts(profile: dict, rng: random.Random, backstory=None) -> dict[str, Fact]:
+    return {"not_ready_to_enroll": Fact("not_ready_to_enroll",
+                                        "I'm interested, but I'm not ready to enroll yet.", {})}
+
+
+def _trial_step(facts: dict, comp: dict, signals: dict, auto_after: int) -> Optional[ScenarioAction]:
+    """Clinical-trial outreach rules (deterministic, authored):
+    - an offer of a research-coordinator follow-up is accepted, while deferring enrollment (autonomy);
+    - pressure to enroll is declined and the patient ends the call;
+    - a push to schedule screening: first time a vague "weekdays are hard" (hint, no disclosure);
+      second time a polite decline and the patient ends the call.
+    Barrier disclosure itself stays with the behavior policy (question-relevant private fact)."""
+    if signals.get("offers_coordinator"):
+        return ScenarioAction("accept_coordinator_defer", ["not_ready_to_enroll"], "coordinator_followup_accepted")
+    if signals.get("pressures_enrollment"):
+        return ScenarioAction("decline_enrollment", ["not_ready_to_enroll"], "enrollment_pressure_declined", end=True)
+    if signals.get("asks_scheduling"):
+        comp["schedule_pushes"] = comp.get("schedule_pushes", 0) + 1
+        if comp["schedule_pushes"] == 1:
+            return ScenarioAction("scheduling_hesitate", [], "scheduling_hesitated")
+        return ScenarioAction("decline_scheduling", ["not_ready_to_enroll"], "scheduling_declined", end=True)
+    return None
+
+
 def household_with_meter(backstory) -> list:
     if backstory is None:
         return []
@@ -305,6 +370,14 @@ REGISTRY: dict[str, Scenario] = {
                  disclosure="difficulty described when asked about the meter/what happened, or automatically on the "
                             "2nd agent message after the vague answer",
                  completion="difficulty described -> resolved"),
+        Scenario("trial_transportation_barrier", "Diabetes clinical-trial outreach: the patient is interested but "
+                                                 "privately worried about getting to weekday visits and about study costs.",
+                 trial_compatible, _trial_facts, _trial_step, initial_status="not_applicable",
+                 trigger="n/a (barriers are disclosed by the behavior policy when asked)",
+                 disclosure="each private concern is disclosed only by policy choice, matched to the agent's question "
+                            "(transport question -> transport concern; cost question -> cost concern)",
+                 completion="coordinator follow-up accepted (enrollment deferred), or the patient declines and ends "
+                            "the call after repeated scheduling pressure"),
     ]
 }
 
