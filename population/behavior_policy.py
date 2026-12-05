@@ -187,9 +187,9 @@ class HeuristicActionModel:
 _SIGNAL_PATTERNS = {
     "open_question": r"\b(how|what|tell me|describe|walk me through)\b[^?]*\?",
     "asks_about_barriers": r"\b(barrier|get to|getting to|transport|ride|afford|cost|schedul|hard for you|"
-                           r"make it to|anything (that )?(might )?(get|stand) in the way|difficult)\b",
+                           r"make it to|make it hard|hard to get|stop you (from )?getting|anything (that )?(might )?(get|stand) in the way|difficult)\b",
     "checks_understanding": r"\b(does that make sense|do you understand|is that clear|any questions)\b",
-    "acknowledges_concern": r"\b(i understand|that sounds|i hear you|thank you for (telling|sharing)|"
+    "acknowledges_concern": r"\b(i understand|that sounds|it sounds like|i hear you|thank you for (telling|sharing)|"
                             r"that must be|i'm sorry)\b",
     "jargon": r"\b(titrat|adherence|contraindicat|comorbid|regimen|ejection fraction|post-?op|"
               r"prophyla|follow-up modality|ambulatory|hba1c|nephro|cardiolog)\w*",

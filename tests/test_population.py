@@ -548,3 +548,8 @@ def test_policy_history_dependent():
     # engine's coarse action names are understood too
     d_engine = BP.action_distribution(p, st, [{"role": "patient", "action": "decline"}] * 3, msg)[0]
     assert d_engine["request_human"] > d_calm["request_human"]
+
+
+def test_barrier_probe_wording_is_detected():
+    sig = BP.classify_agent_message("It sounds like it might not be simple. What would make it hard?")
+    assert sig["asks_about_barriers"] and sig["acknowledges_concern"]

@@ -238,7 +238,7 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
 
     released_ids = set(released)
     if s.med_status == "unsure" and R.topic_of(agent_message) == "medication" and \
-            "answer_directly" in (action, secondary):
+            ({"answer_directly", "express_uncertainty"} & {action, secondary}):
         released_ids.add("medication_uncertainty")
     if target_fact:
         idx = s.profile["knowledge"]["private_facts"].index(target_fact)
