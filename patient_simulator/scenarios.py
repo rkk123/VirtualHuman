@@ -327,6 +327,13 @@ def _trial_step(facts: dict, comp: dict, signals: dict, auto_after: int) -> Opti
     return None
 
 
+def study_compatible(profile: dict, backstory=None) -> tuple[bool, str]:
+    from patient_simulator.study import study_persona
+    if study_persona(profile["patient_id"]) is not None:
+        return True, "patient has a study-recruitment persona (invitation, question agenda, referral note)"
+    return False, "study_recruitment needs a study-recruitment persona (see fixtures/study_personas.json)"
+
+
 def household_with_meter(backstory) -> list:
     if backstory is None:
         return []
@@ -370,6 +377,12 @@ REGISTRY: dict[str, Scenario] = {
                  disclosure="difficulty described when asked about the meter/what happened, or automatically on the "
                             "2nd agent message after the vague answer",
                  completion="difficulty described -> resolved"),
+        Scenario("study_recruitment", "Normal outreach call for the fictional Daily Steps study: the patient has "
+                                      "their invitation knowledge, a few questions of their own, and any private "
+                                      "concerns from their profile.",
+                 study_compatible, _trial_facts, _trial_step, initial_status="not_applicable",
+                 trigger="n/a", disclosure="private concerns only by policy choice, matched to the question",
+                 completion="coordinator follow-up accepted, or the patient declines after repeated pressure"),
         Scenario("trial_transportation_barrier", "Diabetes clinical-trial outreach: the patient is interested but "
                                                  "privately worried about getting to weekday visits and about study costs.",
                  trial_compatible, _trial_facts, _trial_step, initial_status="not_applicable",

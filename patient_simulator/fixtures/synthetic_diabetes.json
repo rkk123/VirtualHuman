@@ -267,7 +267,7 @@
               "instructions": "per clinic instructions"
             }
           ],
-          "discharge_summary": "Not recently hospitalized. Expressed interest in a diabetes clinical trial at a routine clinic visit; screening visit not yet scheduled.",
+          "discharge_summary": "Not recently hospitalized. Expressed interest in a fictional walking-and-coaching diabetes study at a routine clinic visit; screening not scheduled.",
           "symptoms": [],
           "barriers": [
             "transportation",
@@ -288,8 +288,8 @@
           "known_facts": [
             "I have diabetes.",
             "I take metformin.",
-            "I told my clinic I was interested in a diabetes study.",
-            "Someone from the study was supposed to call me about a screening visit."
+            "My clinic nurse mentioned a diabetes study about walking and coaching, and I said I was interested.",
+            "Someone from the study was supposed to call me."
           ],
           "uncertain_facts": [
             "I'm not sure exactly what the study involves.",
@@ -329,6 +329,154 @@
         "directness": 0.35,
         "risk_tolerance": 0.4,
         "human_preference": 0.6
+      }
+    },
+    {
+      "profile": {
+        "patient_id": "patient_001",
+        "display_name": "Denise (synthetic, study recruitment)",
+        "clinical": {
+          "age_years": 58,
+          "conditions": [
+            "type 2 diabetes"
+          ],
+          "medications": [
+            {
+              "name": "metformin",
+              "instructions": "per clinic instructions"
+            }
+          ],
+          "discharge_summary": "Not recently hospitalized. Ticked 'interested in research' on a clinic form at a routine visit; invited to a fictional walking-and-coaching study.",
+          "symptoms": [],
+          "barriers": [],
+          "scenario_id": "study_recruitment"
+        },
+        "behavior": {
+          "health_literacy_proxy": 0.75,
+          "medical_trust": 0.7,
+          "anxiety": 0.3,
+          "information_seeking": null,
+          "self_efficacy": 0.75,
+          "digital_engagement": 0.7,
+          "disclosure_propensity": 0.6
+        },
+        "knowledge": {
+          "known_facts": [
+            "I have diabetes.",
+            "I take metformin.",
+            "I said I was interested in research at my last check-up."
+          ],
+          "uncertain_facts": [
+            "I'm not sure what the study would involve day to day."
+          ],
+          "beliefs": [
+            "Research is how treatments get better, so I'm happy to help if it fits my life."
+          ],
+          "private_facts": [],
+          "goal": "Understand what the study involves and decide whether to talk to the coordinator."
+        },
+        "provenance": {
+          "clinical_source": "authored_fixture",
+          "behavior_source": "authored_fixture",
+          "survey_cycle": null,
+          "population_mode": "fixture",
+          "trait_sources": {
+            "health_literacy_proxy": "authored: Denise study-recruitment fixture",
+            "medical_trust": "authored: Denise study-recruitment fixture",
+            "anxiety": "authored: Denise study-recruitment fixture",
+            "information_seeking": "not_modeled: null",
+            "self_efficacy": "authored: Denise study-recruitment fixture",
+            "digital_engagement": "authored: Denise study-recruitment fixture",
+            "disclosure_propensity": "assumed: authored demo value; not survey-grounded"
+          },
+          "seed": 0
+        }
+      },
+      "conversational": {
+        "talkativeness": 0.5,
+        "history_recall": 0.75,
+        "topic_switching": 0.2,
+        "patience": 0.7,
+        "directness": 0.7,
+        "risk_tolerance": 0.4,
+        "human_preference": 0.4
+      }
+    },
+    {
+      "profile": {
+        "patient_id": "patient_002",
+        "display_name": "Walter (synthetic, study recruitment)",
+        "clinical": {
+          "age_years": 69,
+          "conditions": [
+            "type 2 diabetes",
+            "hypertension"
+          ],
+          "medications": [
+            {
+              "name": "metformin",
+              "instructions": "per clinic instructions"
+            },
+            {
+              "name": "lisinopril",
+              "instructions": "per clinic instructions"
+            }
+          ],
+          "discharge_summary": "Not recently hospitalized. Returned the reply card from a fictional study invitation letter asking for a call.",
+          "symptoms": [],
+          "barriers": [],
+          "scenario_id": "study_recruitment"
+        },
+        "behavior": {
+          "health_literacy_proxy": 0.35,
+          "medical_trust": 0.8,
+          "anxiety": 0.45,
+          "information_seeking": null,
+          "self_efficacy": 0.5,
+          "digital_engagement": 0.2,
+          "disclosure_propensity": 0.6
+        },
+        "knowledge": {
+          "known_facts": [
+            "I have diabetes.",
+            "I have high blood pressure.",
+            "I take metformin and lisinopril.",
+            "I sent back the reply card from the study letter."
+          ],
+          "uncertain_facts": [
+            "I'm not sure what happens after this call."
+          ],
+          "beliefs": [
+            "The letter means I'm already accepted into the study and I'll get a new treatment that works better."
+          ],
+          "private_facts": [],
+          "goal": "Find out when the new treatment starts."
+        },
+        "provenance": {
+          "clinical_source": "authored_fixture",
+          "behavior_source": "authored_fixture",
+          "survey_cycle": null,
+          "population_mode": "fixture",
+          "trait_sources": {
+            "health_literacy_proxy": "authored: Walter study-recruitment fixture",
+            "medical_trust": "authored: Walter study-recruitment fixture",
+            "anxiety": "authored: Walter study-recruitment fixture",
+            "information_seeking": "not_modeled: null",
+            "self_efficacy": "authored: Walter study-recruitment fixture",
+            "digital_engagement": "authored: Walter study-recruitment fixture",
+            "disclosure_propensity": "assumed: authored demo value; not survey-grounded"
+          },
+          "seed": 0
+        }
+      },
+      "conversational": {
+        "talkativeness": 0.7,
+        "history_recall": 0.4,
+        "topic_switching": 0.4,
+        "patience": 0.6,
+        "directness": 0.6,
+        "risk_tolerance": 0.6,
+        "human_preference": 0.7
       }
     }
   ]
