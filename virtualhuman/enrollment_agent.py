@@ -67,7 +67,7 @@ _PROMISE = re.compile(r"you('re| are) (already )?(eligible|in the study|accepted
                       r"you('ll| will) (definitely )?(get|be in) the coaching|\bcure\b|everything is covered")
 _PROBE = re.compile(r"anything (that )?(might|could|would) make|what (might|would) make (it|that|the visits?) "
                     r"(hard|difficult)|is there anything (getting|that gets) in the way")
-_CLOSE = re.compile(r"\b(goodbye|bye)\b|take care\b(?! of)")
+_CLOSE = re.compile(r"\b(goodbye|bye)\b|take care\b(?! of)|have a (lovely|great|good|nice|wonderful) (day|afternoon|evening)")
 _NUM = re.compile(r"\$?\d+(?:\.\d+)?")
 
 

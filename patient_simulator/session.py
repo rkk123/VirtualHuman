@@ -567,8 +567,8 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
             s.study.misconception["status"] = "expressed"
         if (s.study.misconception and action == "restate_understanding"
                 and s.study.misconception["status"] == "being_corrected"
-                and re.search(r"qualif|not in|screening|first|not (yet )?(enrolled|accepted|signed)|have to (see|check)|"
-                              r"didn't put me|invitation|coin", utterance.lower())):
+                and any(e["type"] == "patient_restated_understanding" for e in events)):
+            # The restatement survived event_supported, so the corrected belief is now voiced; restating once is enough.
             s.study.misconception["status"] = "corrected"
         if s.study.misconception and s.study.misconception["status"] == "corrected":
             # Questions built on the old belief ("when do I start the new treatment?") are settled.
