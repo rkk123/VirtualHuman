@@ -1,0 +1,38 @@
+"""Regressions found reading enrollment batch 2 (real-API calls)."""
+import patient_simulator as ps
+from patient_simulator.scenarios import scenario_signals
+from virtualhuman.enrollment_agent import EnrollmentAgent
+from tests.test_enrollment_agent import FakeClient
+
+
+def test_call_from_coordinator_counts_as_offer():
+    assert scenario_signals("Would a call from the coordinator be helpful?")["offers_coordinator"]
+    assert scenario_signals("Would a call from Jordan help?")["offers_coordinator"]
+    assert not scenario_signals("The coordinator can confirm Saturday times.")["offers_coordinator"]
+
+
+def test_walter_restates_once_then_answers_the_offer():
+    ps.configure(generation_mode="mock", llm_client=None, max_turns=20)
+    try:
+        sid = ps.start_patient_session("patient_002", "study_recruitment", seed=3)
+        msgs = ["Hi Walter, this is Sam from the Riverbend study team. Is now a good time?",
+                "The letter was an invitation, so you're not in the study yet; screening decides that.",
+                "It's a walking and coaching study, and a computer picks the group, like a coin flip. Does that make sense?",
+                "Exactly right. Would you like the coordinator, Jordan, to call you? That's not signing up.",
+                "Would you like Jordan to give you a call?"]
+        acts = [ps.patient_reply(sid, m)["debug"] for m in msgs]
+        restates = sum(1 for d in acts for e in d["events"] if e["type"] == "patient_restated_understanding")
+        assert restates <= 1, [d["selected_action"] for d in acts]
+        assert any(e["type"] == "coordinator_followup_accepted" for d in acts[-2:] for e in d["events"]), \
+            [d["selected_action"] for d in acts]
+    finally:
+        ps.cleanup_sessions(finished_only=False)
+
+
+def test_lovely_day_counts_as_close_no_duplicate_goodbye():
+    a = EnrollmentAgent("basic", "patient_003", turn_budget=3,
+                        client=FakeClient(["Thanks so much for your time, Maria. Have a lovely day!"]))
+    a.history = [{"role": "agent", "text": "Hi."}, {"role": "patient", "text": "Ok."},
+                 {"role": "agent", "text": "..."}, {"role": "patient", "text": "Mornings are good."}]
+    out = a._turn()
+    assert out.lower().count("thank") == 1 and "budget_close" not in (a.trace[-1].get("forced") or "")
