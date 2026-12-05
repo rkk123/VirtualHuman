@@ -163,10 +163,16 @@ def render_html(r: dict) -> str:
     names = [f'{c["display_name"]} ({c["patient_id"]})' for c in r["chosen"]]
     legend = "".join(f'<span class="key"><i class="sw s{j + 1}"></i>{html.escape(nm)}</span>' for j, nm in enumerate(names))
     legend += '<span class="key"><i class="dot"></i>observed share in samples</span>'
-    traits_rows = "".join(
-        f"<tr><td>{html.escape(t.replace('_', ' '))}</td>"
-        + "".join(f"<td>{'null' if ({**c['behavior'], **c['conversational']}).get(t) is None else f'{({**c['behavior'], **c['conversational']})[t]:.2f}'}</td>" for c in r["chosen"])
-        + "</tr>" for t in BP.TRAITS)
+    patient_traits = [{**c["behavior"], **c["conversational"]} for c in r["chosen"]]
+    trait_rows = []
+    for trait in BP.TRAITS:
+        cells = [f"<td>{html.escape(trait.replace('_', ' '))}</td>"]
+        for traits in patient_traits:
+            value = traits.get(trait)
+            formatted = "null" if value is None else f"{value:.2f}"
+            cells.append(f"<td>{formatted}</td>")
+        trait_rows.append(f"<tr>{''.join(cells)}</tr>")
+    traits_rows = "".join(trait_rows)
     scale = _global_scale(r["results"], n)
     maxp = max(max(p["distribution"].values()) for row in r["results"] for p in row["patients"])
     panels = []

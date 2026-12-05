@@ -1,5 +1,6 @@
+# The original --mock demo uses only the standard library.
+# Integrated patient simulator, population tools, and combined test suite.
 pydantic>=2
 pandas
 pytest
-# optional: LLM wording for patient replies (PATIENT_SIM_MODE=llm)
-# anthropic
+# Optional LLM wording for patient replies (PATIENT_SIM_MODE=llm): anthropic
