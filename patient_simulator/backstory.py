@@ -152,7 +152,7 @@ def check_backstory(bs: Backstory, profile: dict) -> list[str]:
             problems.append(f"patient condition not in clinical record: {cond}")
     meds = {m["name"].lower() for m in profile["clinical"]["medications"]}
     for d in _DRUGS:
-        if re.search(rf"\b{d}\b", all_text) and d not in meds:
+        if re.search(rf"\b{d}\b", all_text) and not any(d in m for m in meds):
             problems.append(f"medication not in clinical record: {d}")
     if re.search(r"\d+\s*mg/dl|\ba1c\b|\bblood sugar (was|of) \d", all_text):
         problems.append("contains a reading (readings belong to scenarios)")

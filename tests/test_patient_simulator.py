@@ -606,3 +606,11 @@ def test_backstory_not_modified_by_sessions():
     before = BS.AUTHORED_PATH.read_text()
     _run("patient_003", "wrong_person_reading", 3, [REQ, "Whose reading is that?", "Thanks, goodbye!"])
     assert BS.AUTHORED_PATH.read_text() == before
+
+
+def test_no_barrier_disclosure_on_feelings_and_no_causeless_frustration():
+    for seed in range(60):
+        r = _acts("synthetic-dm-001", "normal", seed, ["Hi, how have you been feeling since you got home?"])[-1]
+        assert r["debug"]["selected_action"] != "disclose_concern"
+        res = _acts("synthetic-dm-001", "normal", seed, ["Hi, how are you?", "Is anything making it hard to get to your appointment?"])
+        assert all(x["debug"]["selected_action"] != "express_frustration" for x in res)

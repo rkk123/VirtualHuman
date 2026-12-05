@@ -119,3 +119,27 @@ You can also call `configure(...)` in code. Each session takes a snapshot of the
 - **Repetitive templates:** wording repeats over long calls, and answers to off-topic questions are generic. Talkative patients add only short, fact-free remarks. Changing the subject is a real tangent and never a recited diagnosis.
 - **One reading type:** only glucose is implemented, so only diabetes profiles are compatible with the three complications.
 - **Memory only:** sessions live in memory, are lost on restart, and are protected by a lock but not built for many processes.
+
+
+## Backstories (fictional life context)
+
+Each patient can have one persistent backstory. It sits in a versioned sidecar, keyed by `patient_id` and labelled as fiction, and is kept apart from the clinical facts, behavioral attributes, patient knowledge and scenario facts.
+
+- **Where they live:**
+  - `fixtures/backstories.json`: authored backstories for `patient_003`, `synthetic-dm-001` and `synthetic-dm-002` (committed).
+  - `data/generated/backstories.json`: generated ones (gitignored).
+- **Generating:**
+  ```bash
+  python -m patient_simulator.backstory generate --ids vp-str-s42-001 --mode llm
+  ```
+  Generated once and reused, never regenerated per turn. `--force` regenerates. If the LLM is unavailable or its output fails the checks, a labelled `mock_template` is used instead.
+- **What's in one:** a summary of about 150–250 words, living situation, household (each member with `lives_with_patient` and `checks_blood_sugar`), routine, responsibilities, health management, healthcare experiences, communication style, 2–3 example utterances (style only), priorities, interests, and `private_details`, each linked to a private fact.
+- **Checks (`check_backstory`):**
+  - no patient conditions, medications or medical events beyond the clinical record (household members may have their own health);
+  - no readings;
+  - nothing about the private barrier in public fields;
+  - a private detail exists for each private fact.
+- **Scenarios:** `wrong_person_reading` takes the household member from the backstory. If nobody who checks their blood sugar lives with the patient, `IncompatibleScenarioError` is raised; the backstory is never rewritten to fit a scenario.
+- **Use in replies (LLM mode only):** the model gets the public backstory. A private detail is added only after its linked private fact is disclosed, and the target agent never sees any of it. The selected action, the draft and the disclosure rules still decide *what* is said; the backstory only shapes *how*.
+- **Turning it off:** `configure(use_backstory=False)` or `PATIENT_SIM_BACKSTORY=0`.
+- **Debug fields:** `backstory` (its source) and `backstory_used`.

@@ -201,6 +201,20 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
     warranted = bool(sig.get("jargon")) or msg.count("?") >= 2 or words > 35 or (lit < 0.35 and words > 22)
     if not warranted:
         allowed.discard("ask_clarification")
+    topic = R.topic_of(msg)
+    # Barrier disclosure answers questions about getting to care (or follows an acknowledgment),
+    # not "how are you feeling" or a medication/reading question.
+    if not (topic in ("barrier", "followup") or sig.get("acknowledges_concern") or sig.get("asks_about_barriers")):
+        allowed.discard("disclose_concern")
+    # Frustration needs a cause: jargon, earlier confusion, or the agent repeating itself.
+    agent_turns = [t["text"] for t in s.history if t.get("role") == "agent"]
+    repeated = len(agent_turns) >= 2 and agent_turns[-1] == agent_turns[-2]
+    confused_before = any(t.get("action") in ("ask_clarification", "express_uncertainty", "forget_detail")
+                          for t in s.history if t.get("role") == "patient")
+    if not (sig.get("jargon") or repeated or confused_before):
+        allowed.discard("express_frustration")
+    offsets["change_subject"] = offsets.get("change_subject", 0.0) - 1.0
+    offsets["become_distracted"] = offsets.get("become_distracted", 0.0) - 1.0
     if act == "question" and R.topic_of(msg) not in ("medication", "followup", "teachback"):
         allowed.discard("forget_detail")      # forgetting fits questions about details from the hospital stay
     if s.last_patient_action and (s.last_patient_action not in R.ANSWERS or s.last_patient_action == "ask_clarification"):
