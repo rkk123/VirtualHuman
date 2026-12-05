@@ -217,7 +217,9 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
     offsets["become_distracted"] = offsets.get("become_distracted", 0.0) - 1.0
     if act == "question" and R.topic_of(msg) not in ("medication", "followup", "teachback"):
         allowed.discard("forget_detail")      # forgetting fits questions about details from the hospital stay
-    if s.last_patient_action and (s.last_patient_action not in R.ANSWERS or s.last_patient_action == "ask_clarification"):
+    # Disclosing a (different) concern again is not repetition; other non-answers never come back to back.
+    if s.last_patient_action and s.last_patient_action != "disclose_concern" and \
+            (s.last_patient_action not in R.ANSWERS or s.last_patient_action == "ask_clarification"):
         offsets[s.last_patient_action] = offsets.get(s.last_patient_action, 0.0) - 6.0
     # Each interruption at most once per call (in practice): earlier use makes it very unlikely.
     used_before = {t.get("action") for t in s.history if t.get("role") == "patient"} | \
@@ -315,7 +317,9 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     ctx = {"profile": s.profile, "agent_message": agent_message, "topic": R.topic_of(agent_message),
            "fact": target_fact, "released": released, "conv": s.conversational, "med_status": s.med_status,
            "act": act, "plan": list(s.plan), "signals": sig,
-           "barrier_disclosed": bool(s.state["disclosed_facts"])}
+           "barrier_disclosed": bool(s.state["disclosed_facts"]),
+           "question_labels": barrier_labels(agent_message),
+           "disclosed_labels": [barrier_label(f) for f in s.state["disclosed_facts"]]}
     draft = R.persona_wrap(R.template_core(action, ctx, s.rng, s.used_phrases), action, ctx,
                            s.conversational, s.rng, s.used_phrases)
     if close_after:

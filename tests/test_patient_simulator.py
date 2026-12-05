@@ -668,3 +668,18 @@ def test_barrier_labels():
     assert barrier_label("I'm worried about what I'd have to pay to be in the study.") == "financial"
     assert barrier_label("I can't take time off work during clinic hours without losing pay.") == "work_schedule"
     assert barrier_label("I take care of a family member and can't easily leave them alone.") == "caregiving"
+
+
+def test_cost_question_after_transport_disclosure_is_not_answered_with_like_i_said():
+    for seed in range(40):
+        res = _acts("patient_003", TRIAL, seed, [TRANSPORT_Q, COST_Q])
+        if "transportation" in res[0]["debug"]["new_barrier_labels"]:
+            assert "like i said" not in res[1]["utterance"].lower(), res[1]["utterance"]
+
+
+def test_both_concerns_can_come_out_back_to_back():
+    both = 0
+    for seed in range(40):
+        res = _acts("patient_003", TRIAL, seed, [TRANSPORT_Q, COST_Q])
+        both += res[-1]["debug"]["disclosed_barrier_labels"] == ["transportation", "financial"]
+    assert both > 0

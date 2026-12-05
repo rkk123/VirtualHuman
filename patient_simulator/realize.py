@@ -258,7 +258,13 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
         if action == "provide_incomplete_information" and plan:
             return f"Um, {plan[0][:1].lower() + plan[0][1:] if not plan[0].startswith('I') else plan[0]}, I think?"
     if topic == "barrier" and ctx.get("barrier_disclosed") and action in ("answer_directly", "provide_incomplete_information"):
-        return "Like I said, that's the hard part for me."
+        # Only refer back when the question is about the concern already mentioned (or names no specific one).
+        asked = set(ctx.get("question_labels") or [])
+        if not asked or asked & set(ctx.get("disclosed_labels") or []):
+            return "Like I said, that's the hard part for me."
+        if action == "answer_directly":
+            return "Hmm, I hadn't really thought about that part."
+        return "Maybe a little. I'm not sure."
     if action == "disclose_concern":
         return _pick([f"Honestly, {_lc(ctx['fact'])}", f"To be honest, {_lc(ctx['fact'])}",
                       f"Well, the thing is, {_lc(ctx['fact'])}"], rng, used)
