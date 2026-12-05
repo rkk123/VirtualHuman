@@ -48,3 +48,18 @@ def test_run_saves_a_scored_result_with_usage(monkeypatch):
         assert r["claude"]["turn_budget"] == 7 and "usage" in r["claude"]
         assert "accuracy" in r["evaluation"]
         assert list(Path(d).glob("live-claude-basic-*.json"))
+
+
+def test_static_files_are_not_cached():
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/studio.js") as r:
+            assert r.headers["Cache-Control"] == "no-store"
+            assert b"studyView" in r.read()      # study-recruitment runs are mapped for display
+    finally:
+        srv.shutdown()

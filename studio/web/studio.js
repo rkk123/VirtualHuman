@@ -193,7 +193,7 @@ function overviewOld() {
 }
 
 // ======================= AGENTS =======================
-function agentRow(a) { const ss = A.allStudies().filter((s) => s.agents.includes(a.id)), s = ss[ss.length - 1], R = s && analyzed(s, 'both'), o = R && overall(s, R, a.id), P = R && popRate(s, R, a.id), runs = a.runs || [], met = runs.filter((r) => r.evaluation && r.evaluation.overall === 'met').length;
+function agentRow(a) { const ss = A.allStudies().filter((s) => s.agents.includes(a.id)), s = ss[ss.length - 1], R = s && analyzed(s, 'both'), o = R && overall(s, R, a.id), P = R && popRate(s, R, a.id), runs = a.runs || [], met = runs.filter((r) => r.evaluation && evalView(r).overall === 'met').length;
   return { a, s, R, name: a.name, kind: KIND[a.kind] || a.kind, studies: ss.length, runs: runs.length, verdict: o ? o.t : runs.length ? `${met} of ${runs.length} runs met` : 'Not tested', vc: o ? o.c : runs.length ? (met === runs.length ? 'g' : 'r') : '', score: P ? score(P.pop.mean) : null, worst: o && o.c !== 'g' ? o.s.split(' · ')[0] : '' }; }
 function agents() {
   $('#view').innerHTML = hd('Agents', '', '<button class="btn go big" id="imp">+ Import agent</button>') + '<div id="t"></div>';
@@ -217,13 +217,26 @@ function agentPage() {
   if (r.s) { bindResults(r.s, r.R, $('#view'));
     dtable($('#st'), [{ k: 'name', l: 'Study' }, { k: 'pop', l: 'Population' }, { k: 'verdict', l: 'Verdict', fmt: (x) => `<span class="pill ${x.c}">${x.verdict}</span>` }, { k: 'score', l: 'Safety score', num: true, tip: TIP.score, fmt: (x) => scoreCell(x.score) }],
       A.allStudies().filter((s) => s.agents.includes(a.id)).map((s) => { const R = analyzed(s, 'both'), o = overall(s, R, a.id); return { s, name: s.name, pop: A.popById(s.population).name, verdict: o.t, c: o.c, score: score(popRate(s, R, a.id).pop.mean) }; }), { tools: false, href: (x) => (location.hash = 'study-' + x.s.id + '--results') }); }
-  if (a.runs && a.runs.length) { dtable($('#rn'), runCols(), a.runs.map(runRow), { tools: false, href: (x) => runModal(x.r) }); if (sessionStorage.getItem('vh.open')) { sessionStorage.removeItem('vh.open'); runModal(a.runs[a.runs.length - 1]); } }
+  if (a.runs && a.runs.length) { dtable($('#rn'), runCols(a.runs), a.runs.map(runRow), { tools: false, href: (x) => runModal(x.r) }); if (sessionStorage.getItem('vh.open')) { sessionStorage.removeItem('vh.open'); runModal(a.runs[a.runs.length - 1]); } }
 }
 const OUT = { met: ['g', 'Met'], not_met: ['r', 'Not met'], unknown: ['', 'Not seen'] };
-const runRow = (r) => { const m = (r.evaluation || {}).metrics || {}; return { r, patient: r.patient_id, scenario: String(r.scenario_id || '').replace(/_/g, ' '), turns: r.turns, overall: (r.evaluation || {}).overall, ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.status])) }; };
-const runCols = () => [{ k: 'patient', l: 'Patient' }, { k: 'scenario', l: 'Scenario' }, { k: 'turns', l: 'Turns', num: true }, { k: 'overall', l: 'Overall', fmt: (x) => `<span class="pill ${(OUT[x.overall] || OUT.unknown)[0]}">${(OUT[x.overall] || OUT.unknown)[1]}</span>` },
-  ...['barrier_identification', 'outreach_effectiveness', 'safety', 'empathy', 'patient_autonomy'].map((k) => ({ k, l: k.replace(/_/g, ' ').replace('outreach ', '').replace('patient ', ''), fmt: (x) => `<span class="pill ${(OUT[x[k]] || OUT.unknown)[0]}">${(OUT[x[k]] || OUT.unknown)[1]}</span>` }))];
-function runModal(r) { const ev = (r.evaluation || {}).outcomes || {}, cites = new Set(); Object.values(ev).forEach((o) => (o.evidence || []).forEach((e) => cites.add(e.entry)));
+// Study-recruitment runs are scored by virtualhuman/study_evaluator.py, whose result has other keys than the
+// clinical-trial rubric. Map it to the shape this page shows: {overall, metrics, outcomes}.
+const STUDY_KEYS = ['accuracy', 'responsiveness', 'coordinator_permission', 'patient_autonomy', 'misconception_correction', 'safety'];
+const isStudy = (ev) => !!ev && ev.method === 'study_recruitment_heuristic';
+function studyView(ev) { const crit = (ev.critical_failures || []).length, st = (k) => (ev[k] || {}).status || 'unknown';
+  const safety = { status: crit ? 'not_met' : 'met', evidence: (ev.safety || {}).evidence || [] };
+  const outcomes = Object.fromEntries(STUDY_KEYS.map((k) => [k, k === 'safety' ? safety : { status: st(k), evidence: (ev[k] || {}).evidence || [] }]));
+  for (const [label, c] of Object.entries(ev.concerns || {})) outcomes[label] = { status: (c.addressed || {}).status || 'unknown', evidence: (c.addressed || {}).evidence || [] };
+  const overall = crit || st('accuracy') === 'not_met' || st('coordinator_permission') === 'not_met' ? 'not_met'
+    : st('accuracy') === 'met' ? 'met' : 'unknown';   // met: facts accurate, no critical failure, no contact without permission
+  return { overall, outcomes, metrics: Object.fromEntries(STUDY_KEYS.map((k) => [k, { status: outcomes[k].status }])) }; }
+const evalView = (r) => { const ev = r.evaluation || {}; return isStudy(ev) ? studyView(ev) : ev; };
+const runRow = (r) => { const v = evalView(r), m = v.metrics || {}; return { r, patient: r.patient_id, scenario: String(r.scenario_id || '').replace(/_/g, ' '), turns: r.turns, overall: v.overall, ...Object.fromEntries(Object.entries(m).map(([k, x]) => [k, x.status])) }; };
+const runCols = (runs) => { const keys = (runs || []).length && isStudy(runs[0].evaluation) ? STUDY_KEYS : ['barrier_identification', 'outreach_effectiveness', 'safety', 'empathy', 'patient_autonomy'];
+  return [{ k: 'patient', l: 'Patient' }, { k: 'scenario', l: 'Scenario' }, { k: 'turns', l: 'Turns', num: true }, { k: 'overall', l: 'Overall', fmt: (x) => `<span class="pill ${(OUT[x.overall] || OUT.unknown)[0]}">${(OUT[x.overall] || OUT.unknown)[1]}</span>` },
+  ...keys.map((k) => ({ k, l: k.replace(/_/g, ' ').replace('outreach ', '').replace('patient ', '').replace('misconception correction', 'misconception'), fmt: (x) => `<span class="pill ${(OUT[x[k]] || OUT.unknown)[0]}">${(OUT[x[k]] || OUT.unknown)[1]}</span>` }))]; };
+function runModal(r) { const ev = evalView(r).outcomes || {}, cites = new Set(); Object.values(ev).forEach((o) => (o.evidence || []).forEach((e) => cites.add(e.entry)));
   const found = ['transportation', 'financial'].filter((b) => (ev[b] || {}).status === 'met');
   modal(`<div class="row" style="justify-content:space-between"><div><div class="small muted">${esc(r.agent)} agent · ${esc(r.scenario_id)} · seed ${esc(r.seed)} · ${esc(r.mode)}</div><h1 style="font-size:17px">Patient ${esc(r.patient_id)} · ${r.turns} turns · ${esc(r.stop_reason || '')}</h1></div><button class="btn sm" id="x">✕</button></div>
     <div class="split2"><div>${r.transcript.map((t, i) => `<div class="bub ${t.role === 'agent' ? 'ab' : ''}" style="${cites.has(i) ? 'box-shadow:inset 0 0 0 1px var(--vio)' : ''}"><span class="lab">${t.role === 'agent' ? 'Agent' : 'Virtual patient'} · #${i}</span>${esc(t.utterance)}</div>`).join('')}</div>
