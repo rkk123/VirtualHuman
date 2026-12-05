@@ -36,6 +36,7 @@ from patient_simulator import realize as R
 from patient_simulator.config import SimulatorConfig, get_config
 from patient_simulator.backstory import Backstory, load_backstory
 from patient_simulator.registry import get_patient
+from patient_simulator.study import STUDY_SCENARIOS, StudyTracker, unheard_markers
 from patient_simulator.scenarios import (IncompatibleScenarioError, Scenario, ScenarioAction, barrier_label,
                                          barrier_labels, get_scenario, scenario_signals)
 
@@ -76,6 +77,8 @@ class PatientSession:
     med_status: str = "taking"           # session-level authored fact: "taking" | "unsure"
     plan: list = field(default_factory=list)   # what the patient took away from the call (for teach-back)
     backstory: Optional[Backstory] = None      # persistent fiction snapshot (never modified in a session)
+    study: Optional[StudyTracker] = None       # patient-side study knowledge + question agenda (study scenarios)
+    events: list = field(default_factory=list) # structured patient events emitted so far
 
 
 _sessions: dict[str, PatientSession] = {}
@@ -110,6 +113,7 @@ def start(patient_id: str, scenario_id: str = "normal", seed: int = 0) -> str:
             profile_json=json.dumps(profile, sort_keys=True), profile=profile,
             conversational=dict(rec.get("conversational") or {}), facts=facts, rng=rng,
             state=BP.initial_state(profile), med_status=med_status, backstory=backstory,
+            study=StudyTracker.for_patient(patient_id) if scenario_id in STUDY_SCENARIOS else None,
             complication={"status": scenario.initial_status, "agent_msgs_since_trigger": 0,
                           "events": [], "disclosed": []},
         )
@@ -191,14 +195,15 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
     msg = follow_up if follow_up is not None else agent_message
     offsets = {a: -1.0 for a in R.INTERRUPTIONS}
     allowed = set(R.ALLOWED_BY_ACT.get(act, R.ALLOWED_BY_ACT["question"]))
-    if act == "question" and R.topic_of(msg) != "feeling":
-        allowed.discard("seek_reassurance")   # worry fits "how are you", not other questions
+    if act in ("question", "statement") and R.topic_of(msg) != "feeling":
+        allowed.discard("seek_reassurance")   # worry fits "how are you", not other questions or explanations
     # Asking for clarification needs a reason: jargon, a long or multi-part message, or low literacy
     # facing a longer message. Plain, short questions get answered.
     words = len(re.findall(r"\w+", msg))
     lit = s.profile["behavior"].get("health_literacy_proxy")
     lit = 0.5 if lit is None else lit
-    warranted = bool(sig.get("jargon")) or msg.count("?") >= 2 or words > 35 or (lit < 0.35 and words > 22)
+    n_questions = re.sub(r"\b(is this|am i speaking (with|to)) [\w' ]{1,30}\?", "", msg, flags=re.I).count("?")
+    warranted = bool(sig.get("jargon")) or n_questions >= 2 or words > 50 or (lit < 0.35 and words > 30)
     if not warranted:
         allowed.discard("ask_clarification")
     topic = R.topic_of(msg)
@@ -233,6 +238,39 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
                      allowed_actions=allowed, logit_offsets=offsets)
 
 
+_INVITES_QUESTIONS = re.compile(r"any (other )?questions|questions (for me|about)|anything (else )?(you'd like|you want|i can) "
+                                r"(to know|answer|help)|what would you like to know|happy to answer|what questions")
+_STUDY_TOUCH = re.compile(r"study|trial|program|research|interested|eligib|treatment|letter")
+_ENGINE = {"ask_study_question": "ask_clarification", "express_misconception": "answer",
+           "restate_understanding": "confirm_understanding", "accept_coordinator": "answer",
+           "accept_coordinator_defer": "answer", "no_more_questions": "answer"}
+
+
+def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict, turn: int):
+    """Deterministic study-recruitment rules (authored). Returns (action, topic) or None."""
+    st = s.study
+    low = agent_message.lower()
+    mis = st.misconception
+    if mis and changes.get("misconception") == "corrected":
+        return "restate_understanding", mis["corrected_by_topics"][0]
+    if mis and mis["status"] == "held" and _STUDY_TOUCH.search(low) and not re.search(r"good time|few minutes", low):
+        return "express_misconception", "eligibility"
+    if sig.get("offers_coordinator"):
+        q = st.next_question(turn, before_agreeing_only=True)
+        if q:
+            return "ask_study_question", q["topic"]
+        defer = st.persona.get("disposition") == "accept_followup_defer_enrollment"
+        return ("accept_coordinator_defer" if defer else "accept_coordinator"), "coordinator"
+    if _INVITES_QUESTIONS.search(low):
+        q = st.next_question(turn)
+        return ("ask_study_question", q["topic"]) if q else ("no_more_questions", None)
+    if st.last_asked_topic and st.last_asked_topic in changes.get("answered", []):
+        p_restate = 0.8 if mis else 0.4
+        if s.rng.random() < p_restate:
+            return "restate_understanding", st.last_asked_topic
+    return None
+
+
 def _backstory_for_turn(s: PatientSession, released_ids: set) -> Optional[dict]:
     """Public backstory always; a private detail only once its linked private fact is disclosed/released."""
     if not (s.backstory and s.config.use_backstory):
@@ -242,6 +280,65 @@ def _backstory_for_turn(s: PatientSession, released_ids: set) -> Optional[dict]:
     view = s.backstory.public_view()
     view["now_shareable_private_details"] = s.backstory.permitted_private(allowed)
     return view
+
+
+_CAUTION = {"transportation": "whether getting to visits would work for you", "financial": "money and costs",
+            "work_schedule": "whether visit times fit your work", "caregiving": "being away from home",
+            "phone_access": "phone calls", "mobility": "getting out of the house", "paperwork": "paperwork"}
+
+
+def _turn_plan(s: PatientSession, action: str, secondary: Optional[str], draft: str, permitted: list,
+               released_ids: set, agent_message: str, ctx: dict) -> tuple[dict, list]:
+    """What the response generator may use this turn. Withheld facts are not included."""
+    know = s.profile["knowledge"]
+    plan = {
+        "your_intent": R.INTENT_TEXT.get(action, action),
+        "then_also": R.INTENT_TEXT.get(secondary) if secondary else None,
+        "question_to_ask": ctx.get("study_question") if "ask_study_question" in (action, secondary) else None,
+        "your_belief": (s.study.misconception["belief"] if s.study and s.study.misconception
+                        and s.study.misconception["status"] in ("held", "expressed", "reinforced") else None),
+        "one_possible_wording": draft,
+        "what_you_know": know.get("known_facts", []) + [f"Unsure: {u}" for u in know.get("uncertain_facts", [])],
+        "study_knowledge": s.study.visible_knowledge() if s.study else None,
+        "you_may_now_share": permitted,
+        # Topic-level caution for undisclosed private concerns (no content), so the reply doesn't contradict them.
+        "stay_noncommittal_about": sorted({_CAUTION.get(barrier_label(f), "practical arrangements")
+                                           for i, f in enumerate(know.get("private_facts", []))
+                                           if _private_fact_id(i) not in s.disclosed_fact_ids
+                                           and _private_fact_id(i) not in released_ids}),
+        "how_you_feel": R.state_words(s.state),
+        "style": R.persona_cues(s.profile, s.conversational),
+        "backstory": _backstory_for_turn(s, released_ids),
+        "conversation_so_far": [{"role": t["role"], "text": t["text"]} for t in s.history[-10:-1]],
+        "caller_just_said": agent_message,
+    }
+    plan = {k: v for k, v in plan.items() if v not in (None, [], "")}
+    allowed = [draft, json.dumps(plan.get("what_you_know", [])), json.dumps(plan.get("study_knowledge") or {}),
+               json.dumps(plan.get("backstory") or {})] + permitted
+    return plan, allowed
+
+
+def _planned_events(s: PatientSession, action: str, secondary: Optional[str], topic: Optional[str],
+                    released_ids: set, turn: int) -> list:
+    ev = []
+    acts = {action, secondary}
+    if "ask_study_question" in acts:
+        ev.append({"type": "study_question_asked", "topic": topic, "turn": turn})
+    for i in sorted(released_ids):
+        if i.startswith("private_fact_") and i not in s.disclosed_fact_ids:
+            ev.append({"type": "concern_disclosed", "topic": barrier_label(
+                s.profile["knowledge"]["private_facts"][int(i.split("_")[-1])]), "turn": turn})
+    if "express_misconception" in acts:
+        ev.append({"type": "misconception_expressed", "topic": "eligibility", "turn": turn})
+    if "restate_understanding" in acts:
+        ev.append({"type": "patient_restated_understanding", "topic": topic, "turn": turn})
+    if acts & {"accept_coordinator", "accept_coordinator_defer"}:
+        ev.append({"type": "coordinator_followup_accepted", "turn": turn})
+    if acts & {"accept_coordinator_defer", "decline_enrollment"}:
+        ev.append({"type": "enrollment_deferred", "turn": turn})
+    if "decline_scheduling" in acts:
+        ev.append({"type": "scheduling_pressure_declined", "turn": turn})
+    return ev
 
 
 def reply(session_id: str, agent_message: str) -> dict[str, Any]:
@@ -260,19 +357,30 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     if comp["status"] == "active":
         comp["agent_msgs_since_trigger"] += 1
 
-    # 3. complication rules first (deterministic), 4. closing rule, else policy
+    turn = s.patient_turns + 1
+    changes = s.study.update_from_agent(agent_message, turn) if s.study else {}
+    study_action = study_topic = None
+    if s.study and not sig.get("closing"):
+        r_ = _study_rule(s, sig, agent_message, changes, turn)
+        if r_:
+            study_action, study_topic = r_
+
+    # 3. study rules, complication rules (deterministic), 4. closing rule, else policy
     action_source = "policy"
     policy_top = None
     target_fact = None
     released: dict[str, Any] = {}
-    sa: Optional[ScenarioAction] = s.scenario.step(s.facts, comp, sig, s.config.auto_reveal_after)
+    sa: Optional[ScenarioAction] = (None if study_action else
+                                    s.scenario.step(s.facts, comp, sig, s.config.auto_reveal_after))
     close_after = False
     if sa and sig.get("closing"):
         if sa.new_status is None:
             sa = None                     # repeats/restatements never block the agent's goodbye
         else:
             close_after = True            # a first trigger/reveal on a goodbye: say it, then end
-    if sa:
+    if study_action:
+        action, action_source, engine_action = study_action, "study_rule", _ENGINE.get(study_action, "answer")
+    elif sa:
         action, action_source = sa.action, "scenario_rule"
         released = {fid: s.facts[fid] for fid in sa.fact_ids}
         comp["events"].append(sa.event)
@@ -298,6 +406,15 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
             engine_action = dec.engine_action
             policy_top = {a: round(p, 3) for a, p in sorted(dec.distribution.items(), key=lambda x: -x[1])[:3]}
 
+    # Mixed reply: after a plain answer, a study patient sometimes asks one of their own questions back.
+    if (s.study and not secondary and action_source == "policy" and not sig.get("closing")
+            and action in ("answer_directly", "provide_incomplete_information", "agree_without_understanding")
+            and s.last_patient_action != "ask_study_question" and s.study.heard):   # only once the study is being explained
+        q = s.study.next_question(turn)
+        p_ask = 0.55 if act == "statement" else 0.3
+        if q and s.rng.random() < p_ask:
+            secondary, study_topic = "ask_study_question", q["topic"]
+
     # Disclose the private concern that matches the question (cost question -> cost concern), else the first one.
     if target_fact:
         wanted = set(barrier_labels(agent_message))
@@ -319,7 +436,18 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
            "act": act, "plan": list(s.plan), "signals": sig,
            "barrier_disclosed": bool(s.state["disclosed_facts"]),
            "question_labels": barrier_labels(agent_message),
-           "disclosed_labels": [barrier_label(f) for f in s.state["disclosed_facts"]]}
+           "disclosed_labels": [barrier_label(f) for f in s.state["disclosed_facts"]],
+           "has_private_concerns": bool(s.profile["knowledge"].get("private_facts"))}
+    if s.study:
+        q = s.study.questions.get(study_topic) if study_topic else None
+        heard_t = [h["said"] for h in s.study.heard if h["topic"] == study_topic]
+        ctx.update({"study_topic": study_topic, "study_question": q["question"] if q else None,
+                    "question_status": q["status"] if q else None,
+                    "before_agreeing": bool(q and q["before_agreeing"] and sig.get("offers_coordinator")),
+                    "heard_for_topic": heard_t[-1] if heard_t else None,
+                    "misconception": s.study.misconception,
+                    "heard_random": any(h["topic"] == "placebo" and re.search(r"random|coin", h["said"].lower())
+                                        for h in s.study.heard)})
     draft = R.persona_wrap(R.template_core(action, ctx, s.rng, s.used_phrases), action, ctx,
                            s.conversational, s.rng, s.used_phrases)
     if close_after:
@@ -334,15 +462,35 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
         permitted = [f.text for fid, f in s.facts.items() if fid in s.disclosed_fact_ids or fid in released_ids] + \
             [t for i, t in enumerate(s.profile["knowledge"].get("private_facts", []))
              if _private_fact_id(i) in s.disclosed_fact_ids or _private_fact_id(i) in released_ids]
-        text, fallback = R.llm_realize(
-            s.config.llm_client, s.config.llm_model, s.config.llm_timeout_s, action=action, draft=draft,
-            permitted=permitted, persona_cues=R.persona_cues(s.profile, s.conversational), history=s.history,
-            agent_message=agent_message, withheld_markers=_withheld_markers(s, released_ids),
-            backstory=_backstory_for_turn(s, released_ids))
+        withheld = _withheld_markers(s, released_ids) + (unheard_markers(s.study) if s.study else [])
+        if s.config.generation_style == "intent":
+            plan, allowed_text = _turn_plan(s, action, secondary, draft, permitted, released_ids, agent_message, ctx)
+            text, fallback = R.llm_generate(
+                s.config.llm_client, s.config.llm_model, s.config.llm_timeout_s, s.config.llm_effort,
+                plan=plan, allowed_text=allowed_text, withheld_markers=withheld, agent_message=agent_message)
+        else:
+            text, fallback = R.llm_realize(
+                s.config.llm_client, s.config.llm_model, s.config.llm_timeout_s, action=action, draft=draft,
+                permitted=permitted, persona_cues=R.persona_cues(s.profile, s.conversational), history=s.history,
+                agent_message=agent_message, withheld_markers=withheld,
+                backstory=_backstory_for_turn(s, released_ids))
         if text:
             utterance, mode = text, "llm"
         else:
             mode = "mock_fallback"
+
+    # Structured patient events (only if the final utterance supports them).
+    events = _planned_events(s, action, secondary, study_topic, released_ids, turn)
+    if mode == "llm" and not all(R.event_supported(e, utterance) for e in events):
+        bad = next(e for e in events if not R.event_supported(e, utterance))
+        utterance, mode, fallback = draft, "mock_fallback", f"event_not_supported:{bad['type']}"
+    events = [e for e in events if R.event_supported(e, utterance)]
+    if s.study:
+        for a_ in (action, secondary):
+            if a_ == "ask_study_question" and study_topic in s.study.questions:
+                s.study.mark_asked(study_topic, turn)
+        if s.study.misconception and action == "express_misconception":
+            s.study.misconception["status"] = "expressed"
 
     # 6. update
     new_ids = [i for i in sorted(released_ids) if i not in s.disclosed_fact_ids]
@@ -377,6 +525,9 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
         s.ended, s.end_reason = True, ("agent_closed" if action_source == "closing_rule" else "patient_ended")
     elif s.patient_turns >= s.config.max_turns:
         s.ended, s.end_reason = True, "max_turns"
+    if s.ended:
+        events.append({"type": "conversation_ended", "turn": turn, "reason": s.end_reason})
+    s.events.extend(events)
 
     debug = {
         "selected_action": action,
@@ -400,7 +551,10 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
         "backstory_used": bool(s.backstory and s.config.use_backstory and mode == "llm"),
         "end_reason": s.end_reason,
         "policy_version": BP.POLICY_VERSION,
+        "events": events,
     }
+    if s.study:
+        debug["study"] = {**s.study.summary(), "heard_this_turn": changes.get("heard", [])}
     if policy_top:
         debug["policy_top_actions"] = policy_top
     if fallback:

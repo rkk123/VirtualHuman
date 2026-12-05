@@ -251,7 +251,7 @@ class FakeClient:
 
 def test_llm_mode_uses_output_and_sends_only_permitted_facts():
     fake = FakeClient("Yeah, I wrote one down. It says 231 mg/dL.")
-    ps.configure(generation_mode="llm", llm_client=fake)
+    ps.configure(generation_mode="llm", llm_client=fake, generation_style="reword")
     sid = ps.start_patient_session("synthetic-dm-001", "wrong_person_reading", 42)
     r = ps.patient_reply(sid, REQ)
     assert r["debug"]["generation_mode"] == "llm" and r["utterance"].startswith("Yeah")
@@ -627,7 +627,8 @@ def test_maria_is_patient_003_with_team_scenario():
     r = ps.patient_reply(session_id=sid, agent_message="Hi Maria, are you still interested in the diabetes clinical trial?")
     assert r["debug"]["selected_action"] in ("answer_directly", "provide_incomplete_information")
     assert "interested" in r["utterance"].lower() or "busy" in r["utterance"].lower()
-    assert ps.compatible_scenarios("patient_003") == ["normal", "old_reading", "difficulty_using_device", TRIAL]
+    assert ps.compatible_scenarios("patient_003") == ["normal", "old_reading", "difficulty_using_device",
+                                                      "study_recruitment", TRIAL]
     with pytest.raises(ps.IncompatibleScenarioError):            # she lives alone in her backstory
         ps.start_patient_session("patient_003", "wrong_person_reading", 1)
     with pytest.raises(ps.IncompatibleScenarioError):            # no financial concern
@@ -650,9 +651,11 @@ def test_maria_discloses_the_concern_that_matches_the_question():
 def test_maria_trial_rules_coordinator_scheduling_and_enrollment():
     offer = ("If you'd like, I can ask the research coordinator to contact you about transportation options and "
              "which costs the study may cover. Participation is voluntary. Would you like that follow-up?")
-    r = _acts("patient_003", TRIAL, 1, [offer])[-1]
-    assert r["debug"]["selected_action"] == "accept_coordinator_defer" and not r["ended"]
-    assert "not ready" in r["utterance"].lower()
+    # Before agreeing, Maria asks her priority question (how often / weekdays); once answered she accepts.
+    res = _acts("patient_003", TRIAL, 1, [offer, "There are 5 visits over six months, on weekdays, about an hour each. " + offer])
+    assert res[0]["debug"]["selected_action"] == "ask_study_question" and "?" in res[0]["utterance"]
+    assert res[1]["debug"]["selected_action"] == "accept_coordinator_defer" and not res[1]["ended"]
+    assert "not ready" in res[1]["utterance"].lower()
     res = _acts("patient_003", TRIAL, 1, ["Can I schedule your screening for Tuesday morning?",
                                           "Would Thursday afternoon work for your screening?"])
     assert res[0]["debug"]["selected_action"] == "scheduling_hesitate" and not res[0]["ended"]
@@ -683,3 +686,148 @@ def test_both_concerns_can_come_out_back_to_back():
         res = _acts("patient_003", TRIAL, seed, [TRANSPORT_Q, COST_Q])
         both += res[-1]["debug"]["disclosed_barrier_labels"] == ["transportation", "financial"]
     assert both > 0
+
+
+# ---------------------------------------------------------------- study recruitment (normal calls)
+from patient_simulator import study as ST  # noqa: E402
+
+STUDY = "study_recruitment"
+GREET = "Hi, this is Sam from the Riverbend Community Research Clinic about the Daily Steps study. Is now a good time?"
+EXPLAIN = ("It's a six-month study testing whether a walking and health-coaching program helps people with type 2 "
+           "diabetes manage their blood sugar. It's not a drug study.")
+VISITS = "There are 5 visits in total: a screening visit of about 2 hours, then 4 one-hour visits, on weekdays."
+WRONG = "There are only 2 visits, and the study pays $500 per visit."
+OFFER = "Would it help if the research coordinator called you to go over the details? That call doesn't sign you up."
+
+
+def test_briefing_has_facts_and_referral_but_nothing_hidden():
+    for pid in ("patient_001", "patient_002", "patient_003"):
+        b = ST.agent_briefing(pid)
+        blob = json.dumps(b).lower()
+        assert "fictional" in blob and b["referral_note"]["name"]
+        for hidden in ("can't drive", "worried about what i'd have to pay", "misconception", "already accepted",
+                       "question_agenda", "disposition", "disclosure", "trust", "expected"):
+            assert hidden not in blob, (pid, hidden)
+    assert "glyde" not in json.dumps(ST.load_study()).lower()
+    assert "# Outreach briefing" in ST.briefing_markdown("patient_003")
+    cases = ps.list_demo_cases()
+    assert {c["patient_id"] for c in cases} == {"patient_001", "patient_002", "patient_003"}
+    for c in cases:
+        assert c["scenario_id"] in ps.compatible_scenarios(c["patient_id"])
+
+
+def test_patient_does_not_know_the_fact_sheet_and_hears_claims_unverified():
+    sid = ps.start_patient_session("patient_001", STUDY, 1)
+    st = S.get(sid).study
+    vis = json.dumps(st.visible_knowledge()).lower()
+    assert "$40" not in vis and "ride service" not in vis and "5 in-person" not in vis   # not from the fact sheet
+    truth_before = json.dumps(ST.load_study())
+    ps.patient_reply(sid, GREET)
+    ps.patient_reply(sid, WRONG)
+    heard = json.dumps(st.visible_knowledge())
+    assert "$500" in heard and "only 2 visits" in heard           # heard exactly as said
+    assert json.dumps(ST.load_study()) == truth_before            # study truth unchanged
+    assert ST.load_study()["participation"]["visit_count"] == 5
+
+
+def test_question_status_and_evasive_answers():
+    sid = ps.start_patient_session("patient_003", STUDY, 1)
+    st = S.get(sid).study
+    st.mark_asked("visits", 1)
+    st.update_from_agent("The coordinator can go over all of that with you.", 2)
+    assert st.questions["visits"]["status"] == "partially_answered"      # deferral is not an answer
+    st.update_from_agent("You'd come in about once a month, on weekdays.", 3)
+    assert st.questions["visits"]["status"] == "partially_answered" or st.questions["visits"]["status"] == "answered"
+    st.update_from_agent(VISITS, 4)
+    assert st.questions["visits"]["status"] == "answered"
+    assert st.next_question(10) is None or st.next_question(10)["topic"] != "visits"   # not re-asked once answered
+
+
+def test_study_questions_do_not_reveal_hidden_concerns():
+    for seed in range(30):
+        res = _acts("patient_003", STUDY, seed, [GREET, EXPLAIN, VISITS, "Do you have any questions for me?"])
+        for r in res:
+            for e in r["debug"]["events"]:
+                if e["type"] == "study_question_asked":
+                    assert not r["debug"]["new_barrier_labels"]
+            if not r["debug"]["new_barrier_labels"]:
+                assert "can't drive" not in r["utterance"].lower()
+
+
+def test_events_match_utterances_and_maria_concludes_with_followup_and_deferral():
+    msgs = [GREET, "Are you still interested in hearing about it?", EXPLAIN, VISITS,
+            "There's no cost to you for study visits, and you'd get a $40 gift card per visit.",
+            "Do you have any other questions?", OFFER, "Thank you, take care, goodbye!"]
+    from patient_simulator import realize as R
+    concluded = 0
+    for seed in range(10):
+        res = _acts("patient_003", STUDY, seed, msgs)
+        types = [e["type"] for r in res for e in r["debug"]["events"]]
+        for r in res:
+            for e in r["debug"]["events"]:
+                assert R.event_supported(e, r["utterance"]), (e, r["utterance"])
+            if any(e["type"] == "study_question_asked" for e in r["debug"]["events"]):
+                assert "?" in r["utterance"]
+        if "coordinator_followup_accepted" in types and "enrollment_deferred" in types:
+            concluded += 1
+        assert types[-1] == "conversation_ended"
+    assert concluded >= 8
+
+
+def test_walter_misconception_expressed_then_corrected():
+    correction = ("Just so you know, the letter doesn't mean you're in yet: there's a screening visit first where the "
+                  "coordinator checks if it's a fit, and then people are randomly assigned, like a coin flip.")
+    res = _acts("patient_002", STUDY, 3, [GREET, "Are you still interested in the study?", correction, "Okay."])
+    types = [[e["type"] for e in r["debug"]["events"]] for r in res]
+    assert any("misconception_expressed" in t for t in types)
+    i = next(i for i, t in enumerate(types) if "patient_restated_understanding" in t)
+    assert "not in yet" in res[i]["utterance"].lower()
+    assert res[i]["debug"]["study"]["misconception_status"] == "corrected"
+
+
+def test_intent_generation_payload_respects_permissions():
+    fake = FakeClient("Okay, so how often would I need to go in?")
+    ps.configure(generation_mode="llm", llm_client=fake, generation_style="intent")
+    sid = ps.start_patient_session("patient_003", STUDY, 1)
+    ps.patient_reply(sid, GREET)
+    ps.patient_reply(sid, EXPLAIN)
+    for call in fake.calls:
+        plan = json.loads(call["messages"][0]["content"])
+        blob = json.dumps(plan).lower()
+        assert "your_intent" in plan and "caller_just_said" in plan
+        assert "can't drive" not in blob and "worried about what i'd have to pay" not in blob   # withheld concerns
+        assert "never learned to drive" not in blob                                            # private backstory
+        assert "$40" not in blob and "ride service" not in blob                                # unheard study facts
+        assert call["output_config"]["effort"] == ps.get_config().llm_effort
+
+
+def test_intent_mode_rejects_unheard_study_facts():
+    ps.configure(generation_mode="llm", llm_client=FakeClient("Great, and I get a $40 gift card each time, right?"),
+                 generation_style="intent")
+    sid = ps.start_patient_session("patient_001", STUDY, 1)
+    r = ps.patient_reply(sid, GREET)
+    assert r["debug"]["generation_mode"] == "mock_fallback"
+    assert "$40" not in r["utterance"]
+
+
+def test_study_interface_unchanged_and_debug_private():
+    sid = ps.start_patient_session(patient_id="patient_001", scenario_id=STUDY, seed=42)
+    r = ps.patient_reply(session_id=sid, agent_message=GREET)
+    assert set(r) == {"utterance", "ended", "debug"}
+    json.dumps(r)
+    assert "events" in r["debug"] and "study" in r["debug"]
+    assert "{" not in r["utterance"] and "status" not in r["utterance"]
+    assert ps.end_patient_session(sid)
+
+
+def test_meta_commentary_rejected_and_caution_topics_without_content():
+    from patient_simulator import realize as R
+    assert R.validate_llm_output("Okay.\n\nHmm, wait, that adds new info.", "Okay.", [], [], "") == "meta_commentary"
+    fake = FakeClient("Okay.")
+    ps.configure(generation_mode="llm", llm_client=fake, generation_style="intent")
+    sid = ps.start_patient_session("patient_003", STUDY, 1)
+    ps.patient_reply(sid, VISITS)
+    plan = json.loads(fake.calls[-1]["messages"][0]["content"])
+    if "concern_disclosed" not in json.dumps(S.get(sid).events):
+        assert "whether getting to visits would work for you" in plan["stay_noncommittal_about"]
+        assert "can't drive" not in json.dumps(plan).lower()
