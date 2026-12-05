@@ -46,6 +46,14 @@ def _load(patients_path: Path, include_fixtures: bool) -> dict[str, dict]:
                 raise ValueError(f"duplicate patient_id across population and fixtures: {pid}")
             out[pid] = {"profile": prof, "conversational": rec.get("conversational"),
                         "source": "patient_simulator/fixtures/synthetic_diabetes.json (SYNTHETIC AUTHORED)"}
+    # Patients built in Studio (data/studio/patients.json); a clash with an existing id is an error, as above.
+    from patient_simulator.custom import custom_path, load_records
+    recs = load_records()
+    for prof, rec in zip(validate_profiles([r["profile"] for r in recs]) if recs else [], recs):
+        if prof["patient_id"] in out:
+            raise ValueError(f"duplicate patient_id from Studio patients: {prof['patient_id']}")
+        out[prof["patient_id"]] = {"profile": prof, "conversational": rec.get("conversational"),
+                                   "source": f"{custom_path().name} (SYNTHETIC, built in Studio)"}
     if not out:
         raise FileNotFoundError(f"no patients found: {patients_path} missing and fixtures disabled")
     return out
@@ -55,7 +63,8 @@ def all_patients(patients_path: Optional[Path] = None, include_fixtures: Optiona
     cfg = get_config()
     path = resolve(patients_path or cfg.patients_path)
     inc = cfg.include_fixtures if include_fixtures is None else include_fixtures
-    key = (str(path), _mtime(path), inc, _mtime(FIXTURE_PATH))
+    from patient_simulator.custom import custom_path
+    key = (str(path), _mtime(path), inc, _mtime(FIXTURE_PATH), str(custom_path()), _mtime(custom_path()))
     with _lock:
         if _cache["key"] != key:
             _cache["patients"] = _load(path, inc)
