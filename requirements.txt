@@ -4,3 +4,5 @@ pandas
 pytest
 # optional: LLM wording for patient replies (PATIENT_SIM_MODE=llm)
 # anthropic
+# optional: ElevenLabs agent runs from Studio (studio/elevenlabs_connector.py)
+# websockets
