@@ -148,6 +148,9 @@ class ServeTest(unittest.TestCase):
 
     def test_old_recruitment_artifact_gets_overall_without_publishing_raw_debug(self):
         raw = {
+            "agent": "claude-skilled",
+            "claude": {"model": "saved-model", "effort": "low", "turn_budget": 7,
+                       "usage": {"cache_read_input_tokens": 10}},
             "transcript": [{"role": "patient", "utterance": "I am going to need a ride."}],
             "private": {"patient_debug": [{"debug": {
                 "new_barrier_labels": ["transportation"], "state_after": {"secret": "PRIVATE"}
@@ -155,10 +158,28 @@ class ServeTest(unittest.TestCase):
             "evaluation": {"method": "study_recruitment_heuristic", "accuracy": {"status": "not_met"}},
         }
         result = serve.public_run(raw)
+        self.assertEqual(result["agent"], "enrollment_skilled")
+        self.assertEqual(result["original_agent"], "claude-skilled")
+        self.assertEqual(result["agent_mode"], "llm")
+        self.assertEqual(result["model"], "saved-model")
+        self.assertEqual(result["max_turns"], 7)
+        self.assertEqual(result["claude"], raw["claude"])
         self.assertEqual(result["evaluation"]["overall"], "not_met")
         self.assertEqual(result["disclosed"], ["transportation"])
         self.assertNotIn("PRIVATE", json.dumps(result))
         self.assertNotIn("overall", raw["evaluation"])
+
+    def test_studio_preserves_configured_patient_tuning(self):
+        import patient_simulator as ps
+        prior = ps.get_config()
+        try:
+            ps.configure(tuning={"max_hedges": 1})
+            with mock.patch.object(ps, "start_patient_session", side_effect=lambda **kw: ps.get_config()):
+                config = serve._patient_adapter(ps, generation_mode="mock").start_patient_session()
+            self.assertEqual(config.tuning, {"max_hedges": 1})
+            self.assertEqual(ps.get_config().tuning, {"max_hedges": 1})
+        finally:
+            ps.configure(**vars(prior))
 
     def test_unknown_agent(self):
         with self.assertRaises(ValueError):

@@ -40,6 +40,7 @@ DEMO_AGENT_ID = "agent_6301m92jfx2de3d942w4w8mtqpjr"  # GLYDE-2 check-in (Sam), 
 RECRUITMENT = "study_recruitment"
 SCRIPTED = ("basic", "improved")
 ENROLLMENT = {f"enrollment_{style}": style for style in ("rushed", "basic", "skilled")}
+CLAUDE_ALIASES = {f"claude-{style}": agent for agent, style in ENROLLMENT.items()}
 AGENTS = SCRIPTED + ("responsive", "elevenlabs", *ENROLLMENT)
 AGENT_MODEL = "claude-opus-5-5"
 PATIENT_CONFIG_LOCK = Lock()
@@ -89,10 +90,13 @@ def catalog():
     mod, source, gen = patient_module()
     sc = rubric()
     if source == "patient_simulator":
+        from virtualhuman.enrollment_agent import has_api_credentials
         patients, scenarios = mod.list_patients(), mod.list_scenarios()
+        anthropic_key = has_api_credentials()
     else:
         patients = [{"patient_id": sc["patient_id"], "display_name": "Maria (mock)", "compatible_scenarios": [sc["scenario_id"]]}]
         scenarios = [{"scenario_id": sc["scenario_id"], "description": "Maria, transportation and cost barriers"}]
+        anthropic_key = False
     agents = []
     for agent in AGENTS:
         style = ENROLLMENT.get(agent)
@@ -107,6 +111,7 @@ def catalog():
         "source": source, "generation_mode": "template" if source == "patient_simulator" else gen,
         "patients": patients, "scenarios": scenarios, "agents": agents,
         "agent_model": AGENT_MODEL,
+        "anthropic_key": anthropic_key,
         "patient_model": os.environ.get("PATIENT_SIM_LLM_MODEL") or (
             mod.get_config().llm_model if source == "patient_simulator" else None
         ),
@@ -140,7 +145,7 @@ def _patient_adapter(mod, **settings):
         with PATIENT_CONFIG_LOCK:
             prior = mod.get_config()
             try:
-                mod.configure(reload_env=True, **settings)
+                mod.configure(reload_env=True, tuning=prior.tuning, **settings)
                 return mod.start_patient_session(**kwargs)
             finally:
                 mod.configure(**vars(prior))
@@ -150,7 +155,10 @@ def _patient_adapter(mod, **settings):
 
 
 def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, max_turns=None, *,
-            agent_mode="offline", patient_mode="mock", model=None, effort="low", patient_model=None):
+            agent_mode=None, patient_mode="mock", model=None, effort="low", patient_model=None):
+    if agent_mode is None:
+        agent_mode = "llm" if agent in CLAUDE_ALIASES else "offline"
+    agent = CLAUDE_ALIASES.get(agent, agent)
     if agent not in AGENTS:
         raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
     sc = rubric()
@@ -215,6 +223,9 @@ def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, ma
         result["patient_model"] = patient_model
     if agent == "elevenlabs":
         result["elevenlabs"] = {"agent_id": target.agent_id, "conversation_id": target.conversation_id}
+    if enrollment and agent_mode == "llm":
+        result["claude"] = {"model": target.model, "effort": target.effort, "turn_budget": target.turn_budget,
+                            "usage": dict(target.usage)}
     debug = result["private"]["patient_debug"]
     result["patient_generation_modes"] = sorted({t["debug"].get("generation_mode", gen) for t in debug})
     if recruitment:
@@ -240,6 +251,15 @@ def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, ma
 def public_run(run):
     """Project evaluator-facing evidence without publishing raw patient debug."""
     public = {key: value for key, value in run.items() if key != "private"}
+    original_agent = run.get("agent")
+    if original_agent in CLAUDE_ALIASES:
+        public["agent"] = CLAUDE_ALIASES[original_agent]
+        public["original_agent"] = original_agent
+        public.setdefault("agent_mode", "llm")
+        claude = run.get("claude") or {}
+        for key, source in (("model", "model"), ("effort", "effort"), ("max_turns", "turn_budget")):
+            if source in claude:
+                public.setdefault(key, claude[source])
     debug = [item.get("debug", {}) for item in (run.get("private") or {}).get("patient_debug", [])]
     labels = {
         label for item in debug
@@ -328,7 +348,7 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError("Run request must be a JSON object")
             r = run_one(req.get("agent", "improved"), req.get("patient_id"), req.get("scenario_id"),
                         req.get("seed", 42), req.get("agent_id"), req.get("max_turns"),
-                        agent_mode=req.get("agent_mode", "offline"), patient_mode=req.get("patient_mode", "mock"),
+                        agent_mode=req.get("agent_mode"), patient_mode=req.get("patient_mode", "mock"),
                         model=req.get("model"), effort=req.get("effort", "low"),
                         patient_model=req.get("patient_model"))
             return self._json(public_run(r))

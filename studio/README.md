@@ -20,6 +20,8 @@ Open [Studio](http://localhost:8787/#agents). Under **Agents**, open a runnable 
 
 Offline enrollment styles use the same responsive harness in the current `EnrollmentAgent`. Their guidelines differ in LLM mode. For optional LLM runs, install `anthropic` and set `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in the shell or root `.env`. Agent and patient LLM modes are independent. Studio reports missing credentials explicitly and records the patient wording modes actually used, including any template fallback.
 
+Choose **LLM** on the same enrollment card to run Claude. The agent uses the selected model and turn budget. Each Claude result records the model, effort, turn budget, request count, input and output tokens, and cache-read and cache-creation tokens under `claude`. The rubric view displays that usage. Budget seven allows up to fourteen agent model requests, with at most one retry per turn. Patient LLM wording can add up to seven more requests. Historical `claude-*` and `enrollment_*` runs appear together under their enrollment style.
+
 The run files keep raw patient debug locally under `private`. Studio receives the transcript and evaluator-facing summaries. Enrollment agents receive the public study briefing and patient utterances.
 
 ## Controlled comparison

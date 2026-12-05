@@ -11,7 +11,8 @@ let cur = {}, src = 'both', timer = null;
 // The local catalog supplies runnable agents even when results/ is empty.
 const CAT = window.VH_CATALOG;
 const LOCAL = Boolean(CAT);
-const catalogAgent = (id) => CAT?.agents.find((spec) => spec.agent === id);
+const canonicalAgent = (id) => String(id).replace(/^claude-(rushed|basic|skilled)$/, 'enrollment_$1');
+const catalogAgent = (id) => CAT?.agents.find((spec) => spec.agent === canonicalAgent(id));
 const backendRuns = window.RUNS || [];
 const RUNAG = (() => {
   const by = new Map();
@@ -22,16 +23,17 @@ const RUNAG = (() => {
   }
   for (const run of backendRuns) {
     if (/^elevenlabs/.test(run.agent)) continue;
-    if (!by.has(run.agent)) by.set(run.agent, { id: 'run-' + run.agent, name: 'Outreach agent · ' + run.agent,
+    const agent = canonicalAgent(run.agent);
+    if (!by.has(agent)) by.set(agent, { id: 'run-' + agent, name: 'Outreach agent · ' + agent,
       kind: 'runs', vendor: 'Simulation backend', seeded: true, runs: [] });
-    by.get(run.agent).runs.push(run);
+    by.get(agent).runs.push(run);
   }
   return [...by.values()];
 })();
 const ELAG = [{ id: 'el-glyde', name: 'GLYDE-2 check-in · ElevenLabs (Sam)', kind: 'elevenlabs',
   endpoint: CAT?.elevenlabs_agent_id || 'agent_6301m92jfx2de3d942w4w8mtqpjr', vendor: 'ElevenLabs Conversational AI',
   seeded: true, runs: backendRuns.filter((r) => /^elevenlabs/.test(r.agent)) }];
-const simAgent = (a) => a.kind === 'elevenlabs' ? 'elevenlabs' : a.backendAgent || a.runs?.[0]?.agent;
+const simAgent = (a) => a.kind === 'elevenlabs' ? 'elevenlabs' : a.backendAgent || canonicalAgent(a.runs?.[0]?.agent || '');
 function simPanel(a) {
   const ag = simAgent(a), spec = catalogAgent(ag);
   if (!spec || !Object.keys(spec.cases).length) return '';
@@ -47,9 +49,9 @@ function simPanel(a) {
       <label class="small">Turn budget <input class="f" type="number" id="simturns" value="${spec.default_max_turns}" min="${enrollment ? 3 : 1}" max="50" required style="width:68px"></label>
       <button class="btn go" id="simgo">Run</button></div></div>
     ${CAT.source === 'patient_simulator' ? `<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">
-      ${enrollment ? `<label class="small">Agent mode <select class="sel" id="simagentmode"><option value="offline">Offline</option><option value="llm">LLM</option></select></label>
+      ${enrollment ? `<label class="small">Agent mode <select class="sel" id="simagentmode"><option value="offline">Offline</option><option value="llm">LLM · uses credits</option></select></label>
       <label class="small" id="simagentmodel-field" hidden>Agent model <input class="f" id="simagentmodel" value="${esc(CAT.agent_model)}"></label>` : ''}
-      <label class="small">Patient mode <select class="sel" id="simpatientmode"><option value="mock">Template</option><option value="llm">LLM</option></select></label>
+      <label class="small">Patient mode <select class="sel" id="simpatientmode"><option value="mock">Template</option><option value="llm">LLM · uses credits</option></select></label>
       <label class="small" id="simpatientmodel-field" hidden>Patient model <input class="f" id="simpatientmodel" value="${esc(CAT.patient_model)}"></label></div>` : ''}
     <div class="small" id="simmsg" role="status" style="margin-top:8px"></div></form>`;
 }
@@ -67,7 +69,11 @@ function bindSim(a) {
   const value = (id) => $(id)?.value;
   for (const role of ['agent', 'patient']) {
     const mode = $(`#sim${role}mode`);
-    if (mode) mode.onchange = () => $(`#sim${role}model-field`).hidden = mode.value !== 'llm';
+    if (mode) mode.onchange = () => {
+      $(`#sim${role}model-field`).hidden = mode.value !== 'llm';
+      const wantsLLM = ['agent', 'patient'].some((kind) => value(`#sim${kind}mode`) === 'llm');
+      $('#simmsg').textContent = wantsLLM && !CAT.anthropic_key ? 'LLM mode requires Anthropic credentials.' : '';
+    };
   }
   pickPatient.onchange = fillScenarios;
   fillScenarios();
@@ -96,7 +102,10 @@ function bindSim(a) {
 }
 const allAgentsX = () => A.allAgents().concat(ELAG, RUNAG);
 const studyById = (id) => A.allStudies().find((s) => s.id === id);
-const agentById = (id) => allAgentsX().find((a) => a.id === id) || { name: id };
+const agentById = (id) => {
+  const legacy = String(id).match(/^(?:cl-|run-claude-)(rushed|basic|skilled)$/);
+  return allAgentsX().find((a) => a.id === (legacy ? 'run-enrollment_' + legacy[1] : id)) || { name: id };
+};
 const aName = (id, st) => (st && st.blind ? 'Agent ' + 'ABC'[st.agents.indexOf(id)] : agentById(id).name);
 const runStart = (st) => { const e = A.auditLog.find((x) => x.study === st.id && x.kind === 'run'); return e ? +e.ts : null; };
 const hsh = (s) => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return (h % 1000) / 1000; };
@@ -306,8 +315,8 @@ const STUDY_CHECKS = {
 };
 const isRecruitment = (r) => r.evaluation?.method === 'study_recruitment_heuristic';
 const overallRun = (r) => r.evaluation?.critical_failures?.length ? 'critical_failure' : r.evaluation?.overall || 'unknown';
-const modeLabel = (r) => [r.agent_mode ? `Agent ${r.agent_mode === 'elevenlabs_text' ? 'ElevenLabs text' : r.agent_mode}` : `Execution ${r.mode || 'unknown'}`,
-  r.model, r.patient_generation_mode && `Patient ${r.patient_generation_mode}`,
+const modeLabel = (r) => [r.agent_mode ? `Agent ${r.agent_mode === 'elevenlabs_text' ? 'ElevenLabs text' : r.agent_mode}` : r.claude ? 'Agent llm' : `Execution ${r.mode || 'unknown'}`,
+  r.model || r.claude?.model, r.patient_generation_mode && `Patient ${r.patient_generation_mode}`,
   r.patient_model, r.patient_generation_modes?.includes('mock_fallback') ? 'Template fallback observed' : null].filter(Boolean).join(' · ');
 const runRow = (r) => ({ r, patient: r.patient_id, scenario: humanize(r.scenario_id || 'unknown'),
   turns: r.turns, mode: modeLabel(r), overall: overallRun(r),
@@ -360,13 +369,19 @@ function runModal(r) {
     ${criteria || '<div class="small muted">No rubric results recorded.</div>'}
     ${questions ? `<details><summary>Patient questions</summary>${questions}</details>` : ''}
     ${claims ? `<details><summary>Checked study claims</summary>${claims}</details>` : ''}</div>`;
+  const claude = r.claude, usage = claude?.usage, budget = r.max_turns ?? claude?.turn_budget;
+  const usageCard = usage ? `<details class="card" style="padding:12px"><summary>Claude usage</summary>
+    ${[['Requests', 'requests'], ['Input tokens', 'input_tokens'], ['Output tokens', 'output_tokens'],
+      ['Cache read tokens', 'cache_read_input_tokens'], ['Cache creation tokens', 'cache_creation_input_tokens']]
+      .map(([label, key]) => `<div class="small">${label} · ${esc(usage[key] ?? 'Unknown')}</div>`).join('')}</details>` : '';
   modal(`<div class="row" style="justify-content:space-between"><div>
     <div class="small muted">${study ? 'Riverbend · actual backend simulation' : 'Backend conversation'} · ${esc(catalogAgent(r.agent)?.name || r.agent)} · seed ${esc(r.seed)}</div>
     <h1 style="font-size:17px">Patient ${esc(r.patient_id)} · ${esc(r.turns)} turns</h1>
-    <div class="small muted">${esc(modeLabel(r))}${r.study?.version ? ' · ' + esc(r.study.version) : ''}</div>
+    <div class="small muted">${esc(modeLabel(r))}${r.study?.version ? ' · ' + esc(r.study.version) : ''}
+      ${budget ? ' · Budget ' + esc(budget) : ''}</div>
     </div><button class="btn sm" id="x">✕</button></div>
     <div class="split2"><div>${r.transcript.map((turn, i) => `<div class="bub ${turn.role === 'agent' ? 'ab' : ''}" style="${cites.has(i) ? 'box-shadow:inset 0 0 0 1px var(--vio)' : ''}"><span class="lab">${turn.role === 'agent' ? 'Agent' : 'Virtual patient'} · #${i}</span>${esc(turn.utterance)}</div>`).join('')}</div>
-    <div style="display:grid;gap:10px;align-content:start">${rubric}${intelligence}
+    <div style="display:grid;gap:10px;align-content:start">${rubric}${intelligence}${usageCard}
     <div class="small dim">Evaluation: ${esc(ev.method || 'unknown')}. Highlighted turns are cited as evidence.</div></div></div>`,
   (m, close) => { m.querySelector('.modal>div').classList.add('wide'); $('#x').onclick = close; });
 }
