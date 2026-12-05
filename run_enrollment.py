@@ -120,7 +120,7 @@ def main():
                     help="use seeds FIRST..LAST (overrides --seeds)")
     ap.add_argument("--workers", type=int, default=1, help="calls run in parallel threads")
     ap.add_argument("--scenario", default="study_recruitment")
-    ap.add_argument("--turn-budget", type=int, default=8)
+    ap.add_argument("--turn-budget", type=int, default=7)
     ap.add_argument("--agent-mode", choices=["llm", "offline"], default="llm")
     ap.add_argument("--patient-mode", choices=["mock", "llm"], default=None)
     ap.add_argument("--model", default="claude-opus-5-5")

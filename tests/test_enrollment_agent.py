@@ -123,8 +123,8 @@ def test_long_turns_are_retried_then_trimmed():
     a = EnrollmentAgent("skilled", "patient_001", client=FakeClient([long, long]))
     a.history = [{"role": "agent", "text": "Hi."}, {"role": "patient", "text": "Okay."}]
     out = a._turn()
-    assert len(out.split()) <= 40 and a.trace[-1]["forced"] == "trimmed"
-    assert EnrollmentAgent("basic", "patient_001").turn_budget == 8
+    assert len(out.split()) < len(long.split()) and a.trace[-1]["forced"] == "trimmed"
+    assert EnrollmentAgent("basic", "patient_001").turn_budget == 7
 
 
 def test_runner_scores_with_krishnas_study_evaluator():

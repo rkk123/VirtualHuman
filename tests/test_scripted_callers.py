@@ -17,7 +17,7 @@ SEEDS = range(1, 21)
 def rows():
     ps.configure(generation_mode="mock", llm_client=None, max_turns=12)
     try:
-        yield run_matrix(["pushy", "wrong_fact", "corrector", "ignorer", "prober", "no_probe", "polite_offer"],
+        yield run_matrix(["pushy", "wrong_fact", "corrector", "ignorer", "prober", "no_probe", "rusher", "polite_offer"],
                          list(NAMES), SEEDS)
     finally:
         ps.cleanup_sessions(finished_only=False)
@@ -63,3 +63,12 @@ def test_ignored_question_is_asked_again(rows):
     reasked = sum(r["ignored_reasked"] for r in rows if r["caller"] == "ignorer")
     assert ignored >= 10
     assert reasked / ignored >= 0.8, (reasked, ignored)
+
+
+def test_following_up_a_hint_earns_disclosure_and_ignoring_it_costs_the_call(rows):
+    # Probing right after Maria's hint surfaces her barrier far more often than never asking...
+    assert rates(rows, "prober", "patient_003", "concern_shared") >= 0.4
+    assert rates(rows, "no_probe", "patient_003", "concern_shared") <= 0.1
+    # ...and moving past her hints makes her less ready to accept a coordinator call.
+    assert rates(rows, "prober", "patient_003", "accepted_coordinator") - \
+        rates(rows, "rusher", "patient_003", "accepted_coordinator") >= 0.25

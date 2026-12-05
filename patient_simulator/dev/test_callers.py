@@ -10,6 +10,7 @@ virtual patient reacts like a person would, without LLM noise in the agent:
   ignorer          never answers questions                    -> the patient's first question stays open (re-asked)
   prober           notices hints and asks what's hard         -> Maria sometimes, not always, shares a concern
   no_probe         same call without the question             -> Maria shares concerns less often than with prober
+  rusher           moves past every hint, then offers a call  -> lower acceptance than prober (hints ignored)
   polite_offer     explains, then offers a coordinator call   -> patient accepts the call
 
 Expectations are rates over seeds (the patient's policy is stochastic). Template wording (mock mode).
@@ -50,6 +51,8 @@ SCRIPTS = {
     "no_probe": [HELLO, ABOUT, "The visits include a short questionnaire and a finger-stick test.",
                  "The study can arrange free rides to study visits within 15 miles, and there's no cost for study visits "
                  "or tests.", COORD, BYE],
+    "rusher": [HELLO, ABOUT, "Visits include a questionnaire and a finger-stick test.",
+               "The coaching calls are 20 minutes a week.", COORD, BYE],
     "polite_offer": [HELLO, ABOUT, "There's no cost for study visits, tests or the coaching program.", COORD,
                      "Thank you. Jordan will call within 2 business days.", BYE],
 }
