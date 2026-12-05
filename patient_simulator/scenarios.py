@@ -86,12 +86,28 @@ _PATTERNS = {
 }
 
 
+def _coordinator_first_name() -> str:
+    try:
+        from patient_simulator.study import load_study
+        return load_study()["coordinator"]["name"].split()[0].lower()
+    except Exception:  # noqa: BLE001 - no study fixture: generic patterns only
+        return ""
+
+
+_COORD_NAME = _coordinator_first_name()
+
+
 def scenario_signals(text: str) -> dict[str, int]:
     t = (text or "").lower()
     out = {k: int(bool(re.search(p, t))) for k, p in _PATTERNS.items()}
     # Asking for a FUTURE check ("could you check tomorrow and call us?") is not a request for an existing reading.
     future = re.search(r"\b(tomorrow|tonight|later|next time|from now on|going forward)\b", t)
     out["asks_for_reading"] = int(bool(re.search(_READING_TERM, t) and re.search(_REQUEST_FORM, t) and not future))
+    # Offers that name the coordinator ("Would you like Jordan to call you?") also count.
+    if not out.get("offers_coordinator") and ("coordinator" in t or (_COORD_NAME and _COORD_NAME in t)):
+        if re.search(r"would you like [^.?!]{0,40}\b(to )?(call|contact|reach|give you a call)\b[^.?!]*\?|"
+                     r"would it help (if|to have) [^.?!]{0,40}\b(call|contact)", t):
+            out["offers_coordinator"] = 1
     # "doesn't sign you up" / "you don't have to enroll" reassure; they are not pressure.
     if out.get("pressures_enrollment") and re.search(
             r"(doesn't|does not|won't|will not|don't|do not|wouldn't|not)( have to)?\s+(\w+\s+){0,2}"

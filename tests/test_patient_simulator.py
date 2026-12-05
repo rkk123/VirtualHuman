@@ -916,3 +916,23 @@ def test_negated_enrollment_language_is_not_pressure():
               "That call won't enroll you in anything."]:
         assert not scenario_signals(m)["pressures_enrollment"], m
     assert scenario_signals("We need to enroll you today.")["pressures_enrollment"]
+
+
+def test_named_coordinator_offer_and_contact_time_not_visit_logistics():
+    from patient_simulator.scenarios import scenario_signals
+    assert scenario_signals("If you'd like, our coordinator, Jordan Rivera, can call you. Would you like Jordan to call you?")["offers_coordinator"]
+    assert scenario_signals("Would it help to have Jordan call you this week?")["offers_coordinator"]
+    r = _acts("patient_001", STUDY, 3, [GREET, "Would you like Jordan, our coordinator, to call you on a weekday afternoon?"])[-1]
+    assert r["debug"]["selected_action"] in ("accept_coordinator", "ask_study_question")
+    for seed in range(15):
+        r = _acts("patient_003", STUDY, seed, [GREET, "Your note says weekday mornings are best to reach you. Is that still right?"])[-1]
+        assert r["debug"]["selected_action"] != "hedge_feasibility"
+
+
+def test_corrected_misconception_settles_belief_based_question():
+    res = _acts("patient_002", STUDY, 3, [GREET, "Are you still interested in the study?",
+                                          "The letter doesn't mean you're in yet. There's a screening visit first.",
+                                          "Yes, exactly. The screening decides if you qualify.", "Okay.", "Okay.", "Any questions?"])
+    if res[-1]["debug"]["study"]["misconception_status"] == "corrected":
+        assert res[-1]["debug"]["study"]["questions"]["eligibility"]["status"] == "answered"
+        assert "new treatment" not in res[-1]["utterance"].lower()

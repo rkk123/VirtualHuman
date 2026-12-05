@@ -463,7 +463,8 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     hedge_label = None
     if s.study and action_source == "policy" and action in ("answer_directly", "agree_without_understanding"):
         low_msg = agent_message.lower()
-        logistics = re.search(r"\b\d+ visits?\b|\b(five|four|5|4) visits\b|weekdays?|between \d+ and \d+|saturday|"
+        about_contact = re.search(r"(call|reach|contact) you|to reach you|best time", low_msg)
+        logistics = (not about_contact) and re.search(r"\b\d+ visits?\b|\b(five|four|5|4) visits\b|weekdays?|between \d+ and \d+|saturday|"
                               r"come in|would (that|those|weekdays?|mornings?) work|can you (make|get)|work for you", low_msg)
         n_hedges = sum(1 for t in s.history if t.get("role") == "patient" and t.get("action") == "hedge_feasibility")
         feas = bool(logistics) and not re.search(r"\bcost|gift card|\$\d", low_msg) \
@@ -566,8 +567,14 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
             s.study.misconception["status"] = "expressed"
         if (s.study.misconception and action == "restate_understanding"
                 and s.study.misconception["status"] == "being_corrected"
-                and re.search(r"qualif|not in|screening|first|not (yet )?(enrolled|accepted)|have to (see|check)", utterance.lower())):
+                and re.search(r"qualif|not in|screening|first|not (yet )?(enrolled|accepted|signed)|have to (see|check)|"
+                              r"didn't put me|invitation|coin", utterance.lower())):
             s.study.misconception["status"] = "corrected"
+        if s.study.misconception and s.study.misconception["status"] == "corrected":
+            # Questions built on the old belief ("when do I start the new treatment?") are settled.
+            for t_ in s.study.misconception.get("corrected_by_topics", []):
+                if t_ in s.study.questions:
+                    s.study.questions[t_]["status"] = "answered"
         ag = s.study.agreement
         if R.topic_of(agent_message) == "trial" and re.search(r"interested", agent_message.lower()):
             if action == "answer_directly" or action == "express_misconception":
