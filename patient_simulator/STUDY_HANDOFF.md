@@ -125,3 +125,26 @@ results file records `patient_generation: "mock (llm requested, no API key)"`. P
 - The agent's rules and briefing are sent as a cached system prompt, so later turns read them from the cache.
 - Cheaper options: `--patient-mode mock` (template wording, no patient requests), `--patient-model <id>` for patient
   wording, `--model <id>` for the agents, fewer seeds. Use the scripted callers (free) for patient-behaviour checks.
+
+## Tuning patient behaviour
+
+From safest to deepest; check every change with the scripted callers (free) and `pytest`:
+
+| Level | Where | What |
+|---|---|---|
+| Persona | `fixtures/study_personas.json` | question agenda, disposition, misconception, invitation knowledge, optional `"tuning"` |
+| Hidden facts, voice | `fixtures/synthetic_diabetes.json`, `fixtures/backstories.json` | private facts, traits (trust, disclosure, literacy...), communication style |
+| Policy weights | `population/behavior_policy.py` `DEFAULT_WEIGHTS` | how traits and caller signals turn into action probabilities |
+| Authored rule numbers | `patient_simulator/tuning.py` `DEFAULT_TUNING` | follow-up boost, decline per ignored cue, re-ask trust cost, limits, ask-back chances |
+| Wording | `patient_simulator/realize.py` | `INTENT_SYSTEM`, `INTENT_TEXT`, template lines |
+
+Override the rule numbers for everyone with `ps.configure(tuning={"decline_per_ignored_cue": 0.3})`, or for one patient
+with `"tuning": {...}` in that persona. Precedence: defaults < persona < configure. Unknown keys and out-of-range values
+raise an error.
+
+```bash
+python -m patient_simulator.dev.test_callers --seeds 40
+python -m pytest -q
+```
+
+Justify a change by realism ("a real patient would..."), not by which agent it makes win.
