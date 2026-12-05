@@ -28,3 +28,47 @@ Heuristic metrics, uncalibrated. Raw results: `results/enrollment-20261205T15150
   - the coordinator call is accepted whenever it's offered, whatever happened before, so it can't discriminate.
 - **Agent side:** skilled Maria's lower acceptance (70%) is mostly running out of turns: the offer lands in the forced
   closing turn, or the agent gives the coordinator's number instead of offering a call.
+
+---
+
+# Runs 2 and 3: after the patient fixes, with shorter calls
+
+Same setup (3 agents × 3 patients × 10 seeds, 90 calls each, 0 errors), after the patient fixes in this PR, with the
+shorter agent settings (one short sentence per turn, 7-turn budget, reminder to offer the coordinator call two turns
+before the end). Raw results: `results/enrollment-20261205T152633Z.json` (run 2) and
+`results/enrollment-20261205T153407Z.json` (run 3, after fixing the call-time hedge).
+
+**Shorter calls:** agent turns went from about 30 to **about 22 words**; calls average **6.7–6.9 exchanges** (was 7–8).
+0 critical failures in all 180 calls.
+
+Run 3:
+
+| agent | patient | coordinator call accepted | concern shared | misconception corrected* | questions answered next turn | words/turn |
+|---|---|---|---|---|---|---|
+| rushed | Denise | 100% | 0% | – | 100% | 22.3 |
+| basic | Denise | 100% | 0% | – | 100% | 22.9 |
+| skilled | Denise | 90% | 0% | – | 100% | 22.3 |
+| rushed | Walter | 90% | 0% | 100% | 36% | 23.3 |
+| basic | Walter | 90% | 0% | 80% | 50% | 23.2 |
+| skilled | Walter | 70% | 0% | 40%* | 50% | 23.1 |
+| rushed | Maria | 90% | 0% | – | 86% | 20.9 |
+| basic | Maria | 90% | 10% | – | 80% | 22.8 |
+| skilled | Maria | 80% | 10% | – | 100% | 22.7 |
+
+\* Walter's correction was under-detected in run 3: "I'm glad **you're in**terested" was read as "you're in" (no word
+boundary), and phrasings like "you haven't been accepted yet", "no one is accepted until screening", "not quite yet" and
+"it's not a new medicine" weren't recognised. Fixed after run 3. Replaying each agent's actual lines through the fixed
+patient: **rushed 10/10, basic 8/10, skilled 9/10 corrected.**
+
+## Conclusions so far
+
+- **The simulator can separate caller behaviour** (scripted callers, deterministic): following up a hint surfaces
+  Maria's barrier 68% vs 0%; ignoring her hints drops coordinator acceptance from 100% to 55%; pushing is always
+  declined; a wrong claim is questioned or reinforces Walter's belief; a correction fixes it.
+- **The three LLM agents barely differ in outcomes.** All share the same rules and guards (accurate facts only, no
+  promises, one question, short turns), and those do most of the work: even the "rushed" agent corrects Walter and
+  offers rides when Maria mentions visits. In short calls Maria's hint rarely comes up (1–3 times in 10 calls per agent),
+  so there are few chances to probe; the skilled agent probed after 2 of its 3 hints, rushed after 0 of 3.
+- **Next, to make the comparison informative:** a genuinely weak baseline (e.g. without the shared guards, or a
+  scripted pushy agent), scenarios where the barrier matters more (e.g. the trial transportation scenario), and more
+  seeds for rare events like disclosure.

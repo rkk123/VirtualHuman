@@ -506,7 +506,8 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     hedge_label = None
     if s.study and action_source == "policy" and action in ("answer_directly", "agree_without_understanding"):
         low_msg = agent_message.lower()
-        about_contact = re.search(r"(call|reach|contact) you|to reach you|best time", low_msg)
+        about_contact = re.search(r"(call|reach|contact) you|to reach you|best time|good time|"
+                                  r"(jordan|coordinator|they|them)[^.?!]{0,30}\b(call|reach|ring)|time (for|to) (a )?call", low_msg)
         logistics = (not about_contact) and re.search(r"\b\d+ visits?\b|\b(five|four|5|4) visits\b|weekdays?|between \d+ and \d+|saturday|"
                               r"come in|would (that|those|weekdays?|mornings?) work|can you (make|get)|work for you", low_msg)
         n_hedges = sum(1 for t in s.history if t.get("role") == "patient" and t.get("action") == "hedge_feasibility")
