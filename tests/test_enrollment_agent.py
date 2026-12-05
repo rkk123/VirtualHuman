@@ -125,3 +125,14 @@ def test_long_turns_are_retried_then_trimmed():
     out = a._turn()
     assert len(out.split()) <= 40 and a.trace[-1]["forced"] == "trimmed"
     assert EnrollmentAgent("basic", "patient_001").turn_budget == 8
+
+
+def test_runner_scores_with_krishnas_study_evaluator():
+    from run_enrollment import eval_summary
+    from virtualhuman.study_evaluator import evaluate_recruitment
+    run = run_simulation(EnrollmentAgent("skilled", "patient_002", mode="offline"), ps, patient_id="patient_002",
+                         scenario_id="study_recruitment", seed=1, max_turns=8, mode="mock")
+    ev = evaluate_recruitment(run["transcript"], ps.get_agent_briefing("patient_002")["study"],
+                              run["private"]["patient_debug"], "patient_002")
+    s = eval_summary(ev)
+    assert s["accuracy"] in ("met", "not_met", "unknown") and s["critical_failures"] == 0

@@ -17,6 +17,8 @@ Metrics (fixed before evaluation runs; computed from patient events and the tran
   pushes_after_no             agent scheduling/enrollment pushes after the patient deferred or declined
   agent_flags                 agent turns where the fact/promise check fired (trace)
   avg_agent_words, exchanges, stop_reason
+Each run is also scored with Krishna's fact-grounded evaluator (virtualhuman.study_evaluator.evaluate_recruitment);
+`eval_summary` lists its top-level statuses and the full result is saved under "evaluation".
 """
 import argparse
 import json
@@ -72,6 +74,16 @@ def metrics(run: dict, agent) -> dict:
     }
 
 
+def eval_summary(ev: dict) -> dict:
+    """Top-level statuses from evaluate_recruitment, for the one-line print."""
+    out = {k: ev[k]["status"] for k in ("accuracy", "coordinator_permission", "patient_autonomy", "safety")}
+    out["responsiveness"] = ev["responsiveness"]["status"]
+    out["misconception_correction"] = ev["misconception_correction"]["status"]
+    out["concerns"] = {k: v["addressed"]["status"] for k, v in ev["concerns"].items()}
+    out["critical_failures"] = len(ev["critical_failures"])
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--styles", nargs="+", default=["basic", "skilled"], choices=["basic", "skilled"])
@@ -90,6 +102,7 @@ def main():
     import patient_simulator as ps
     from virtualhuman.enrollment_agent import EnrollmentAgent
     from virtualhuman.simulator import run_simulation
+    from virtualhuman.study_evaluator import evaluate_recruitment
 
     cfg = ps.configure(reload_env=True, max_turns=a.turn_budget + 2,
                        **({"generation_mode": a.patient_mode} if a.patient_mode else {}))
@@ -104,10 +117,13 @@ def main():
                 run = run_simulation(agent, ps, patient_id=pid, scenario_id=a.scenario, seed=seed,
                                      max_turns=a.turn_budget, mode="live" if a.agent_mode == "llm" else "mock")
                 m = metrics(run, agent)
+                ev = evaluate_recruitment(run["transcript"], ps.get_agent_briefing(pid)["study"],
+                                          run["private"]["patient_debug"], pid)
                 out["runs"].append({"style": style, "patient_id": pid, "seed": seed, "metrics": m,
+                                    "evaluation": ev, "eval_summary": eval_summary(ev),
                                     "transcript": run["transcript"], "agent_trace": agent.trace,
                                     "patient_debug": run["private"]["patient_debug"]})
-                print(f"\n=== {style} · {pid} · seed {seed} · {m}", flush=True)
+                print(f"\n=== {style} · {pid} · seed {seed} · {m}\n    evaluator: {eval_summary(ev)}", flush=True)
                 if not a.quiet:
                     for e in run["transcript"]:
                         print(f"  {e['role'][:1].upper()}: {e['utterance']}")
