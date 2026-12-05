@@ -37,6 +37,7 @@ from patient_simulator.config import SimulatorConfig, get_config
 from patient_simulator.backstory import Backstory, load_backstory
 from patient_simulator.registry import get_patient
 from patient_simulator.study import STUDY_SCENARIOS, StudyTracker, topics_mentioned, unheard_markers
+from patient_simulator.tuning import resolve_tuning
 from patient_simulator.scenarios import (IncompatibleScenarioError, Scenario, ScenarioAction, barrier_label,
                                          barrier_labels, get_scenario, scenario_signals)
 
@@ -75,6 +76,7 @@ class PatientSession:
     patient_turns: int = 0
     last_patient_action: Optional[str] = None
     ignored_cues: int = 0     # hints or questions the caller moved past without addressing (study calls)
+    tuning: dict = field(default_factory=dict)   # resolved patient_simulator.tuning values for this session
     med_status: str = "taking"           # session-level authored fact: "taking" | "unsure"
     plan: list = field(default_factory=list)   # what the patient took away from the call (for teach-back)
     backstory: Optional[Backstory] = None      # persistent fiction snapshot (never modified in a session)
@@ -114,7 +116,8 @@ def start(patient_id: str, scenario_id: str = "normal", seed: int = 0) -> str:
             profile_json=json.dumps(profile, sort_keys=True), profile=profile,
             conversational=dict(rec.get("conversational") or {}), facts=facts, rng=rng,
             state=BP.initial_state(profile), med_status=med_status, backstory=backstory,
-            study=StudyTracker.for_patient(patient_id) if scenario_id in STUDY_SCENARIOS else None,
+            study=(study := StudyTracker.for_patient(patient_id) if scenario_id in STUDY_SCENARIOS else None),
+            tuning=resolve_tuning(study.persona.get("tuning") if study else None, cfg.tuning),
             complication={"status": scenario.initial_status, "agent_msgs_since_trigger": 0,
                           "events": [], "disclosed": []},
         )
@@ -217,10 +220,11 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
     # A gentle follow-up to the patient's own hint is what earns the real reason (AUTHORED): asking about
     # difficulties after "I'd have to see" makes disclosure much more likely than an out-of-the-blue question.
     if s.study and ((sig.get("asks_about_barriers") and "?" in msg) or sig.get("acknowledges_concern")):
+        T = s.tuning
         hinted = any(t.get("role") == "patient" and t.get("action") in _HINTS for t in s.history)
         if hinted:
             offsets["disclose_concern"] = offsets.get("disclose_concern", 0.0) + \
-                (2.6 if s.last_patient_action in _HINTS else 1.6)
+                (T["hint_followup_boost"] if s.last_patient_action in _HINTS else T["later_followup_boost"])
     # Frustration needs a cause: jargon, earlier confusion, or the agent repeating itself.
     agent_turns = [t["text"] for t in s.history if t.get("role") == "agent"]
     repeated = len(agent_turns) >= 2 and agent_turns[-1] == agent_turns[-2]
@@ -279,7 +283,7 @@ def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict,
     claim = _SURPRISING_CLAIM.search(low)
     believes = mis and mis["status"] in ("held", "expressed", "reinforced")
     questioned = sum(1 for t in s.history if t.get("role") == "patient" and t.get("action") == "question_claim")
-    if claim and not believes and questioned < 2:
+    if claim and not believes and questioned < s.tuning["max_claim_questions"]:
         return "question_claim", ("involvement" if re.search(r"new (treatment|medicine|medication|drug|pill)", claim.group(0))
                                   else "eligibility")
     if sig.get("offers_coordinator"):
@@ -287,7 +291,8 @@ def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict,
         if q:
             return "ask_study_question", q["topic"]
         # A patient whose hints or questions were passed over is less ready to agree to a follow-up call (AUTHORED).
-        if s.ignored_cues and s.rng.random() < min(0.8, 0.4 * s.ignored_cues):
+        if s.ignored_cues and s.rng.random() < min(s.tuning["decline_max"],
+                                                   s.tuning["decline_per_ignored_cue"] * s.ignored_cues):
             return "decline_coordinator_for_now", "coordinator"
         defer = st.persona.get("disposition") == "accept_followup_defer_enrollment"
         return ("accept_coordinator_defer" if defer else "accept_coordinator"), "coordinator"
@@ -296,7 +301,7 @@ def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict,
     if (lq and lq["status"] == "unanswered" and len(lq["asked_turns"]) == 1 and lq["asked_turns"][-1] == turn - 1
             and st.last_asked_topic not in changes.get("answered", []) + changes.get("partially_answered", [])
             and (not low.rstrip().endswith("?") or _INVITES_QUESTIONS.search(low))):
-        s.state["trust"] = max(0.0, s.state["trust"] - 0.05)      # being ignored costs a little trust
+        s.state["trust"] = max(0.0, s.state["trust"] - s.tuning["reask_trust_cost"])   # being ignored costs trust
         s.ignored_cues += 1
         return "reask_question", st.last_asked_topic
     if _INVITES_QUESTIONS.search(low):
@@ -304,7 +309,7 @@ def _study_rule(s: PatientSession, sig: dict, agent_message: str, changes: dict,
         return ("ask_study_question", q["topic"]) if q else ("no_more_questions", None)
     if st.last_asked_topic and st.last_asked_topic in changes.get("answered", []):
         q = st.questions.get(st.last_asked_topic)
-        if q and q["priority"] == 1 and s.rng.random() < 0.15:   # occasional, not after every answer
+        if q and q["priority"] == 1 and s.rng.random() < s.tuning["restate_after_answer"]:   # occasional
             return "restate_understanding", st.last_asked_topic
     return None
 
@@ -512,7 +517,7 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
                               r"come in|would (that|those|weekdays?|mornings?) work|can you (make|get)|work for you", low_msg)
         n_hedges = sum(1 for t in s.history if t.get("role") == "patient" and t.get("action") == "hedge_feasibility")
         feas = bool(logistics) and not re.search(r"\bcost|gift card|\$\d", low_msg) \
-            and n_hedges < 2 and s.last_patient_action != "hedge_feasibility"
+            and n_hedges < s.tuning["max_hedges"] and s.last_patient_action != "hedge_feasibility"
         undisclosed = [barrier_label(f) for i, f in enumerate(s.profile["knowledge"].get("private_facts", []))
                        if _private_fact_id(i) not in s.disclosed_fact_ids]
         hedge_label = next((l for l in undisclosed if l in ("transportation", "work_schedule", "caregiving")), None)
@@ -528,7 +533,7 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
                            "hedge_feasibility")
             and s.last_patient_action != "ask_study_question" and s.study.heard):   # only once the study is being explained
         q = s.study.next_question(turn)
-        p_ask = 0.35 if act == "statement" else 0.2
+        p_ask = s.tuning["ask_back_after_statement"] if act == "statement" else s.tuning["ask_back_otherwise"]
         if q and s.rng.random() < p_ask:
             secondary, study_topic = "ask_study_question", q["topic"]
 

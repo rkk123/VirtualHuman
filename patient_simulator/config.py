@@ -31,6 +31,7 @@ class SimulatorConfig:
     policy_temperature: float = 1.0
     auto_reveal_after: int = 2               # agent messages after a complication fact before auto-reveal
     use_backstory: bool = True               # give the LLM realizer the patient's saved backstory (llm mode only)
+    tuning: dict = field(default_factory=dict)  # overrides for patient_simulator.tuning.DEFAULT_TUNING (all patients)
     llm_client: Any = field(default=None, compare=False, repr=False)  # injectable (tests); else SDK client
 
 
@@ -74,6 +75,8 @@ def configure(reload_env: bool = False, **overrides: Any) -> SimulatorConfig:
         raise ValueError("generation_style must be 'intent' or 'reword'")
     if cfg.generation_mode not in ("mock", "llm"):
         raise ValueError("generation_mode must be 'mock' or 'llm'")
+    from .tuning import resolve_tuning
+    resolve_tuning(cfg.tuning)                # validate keys and ranges early
     if not 1 <= cfg.max_turns <= 50:
         raise ValueError("max_turns must be between 1 and 50")
     _CONFIG = cfg
