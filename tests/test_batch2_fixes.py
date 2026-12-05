@@ -67,3 +67,22 @@ def test_youre_interested_is_not_youre_in_and_more_corrections_count():
                  "Not quite yet, Walter: this call is just to explain the study, and nothing about joining is decided."]:
         assert answers_topic(text, "eligibility"), text
     assert answers_topic("It's actually not a new medicine; it's a walking and coaching program.", "placebo")
+
+
+def test_open_questions_are_not_answered_yes_no():
+    from patient_simulator import realize as R
+    import random
+    from patient_simulator.registry import get_patient
+    ctx = {"profile": get_patient("patient_003")["profile"], "conv": {},
+           "agent_message": "That's understandable. What worries you most?", "topic": "trial",
+           "has_private_concerns": True, "barrier_disclosed": False, "signals": {}, "act": "question"}
+    for seed in range(5):
+        out = R.template_core("answer_directly", ctx, random.Random(seed), set())
+        assert not out.lower().startswith(("yes", "i think so")), out
+
+
+def test_our_coordinator_offer_and_worry_questions_are_recognised():
+    from population import behavior_policy as BP
+    assert scenario_signals("Would a call from our coordinator, Jordan, help explain it all?")["offers_coordinator"]
+    for m in ["What worries you most?", "Is there something specific on your mind, like the time involved?"]:
+        assert BP.classify_agent_message(m)["asks_about_barriers"], m
