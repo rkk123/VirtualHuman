@@ -93,7 +93,7 @@ td{padding:8px 12px;border-bottom:1px solid var(--line);font-size:12.5px;vertica
 @media(max-width:860px){.cg{grid-template-columns:minmax(0,1fr)}.pv{position:static}.sl{grid-template-columns:110px 1fr 38px}.tri{grid-template-columns:repeat(2,1fr)}}
 /* Light theme */
 .thm{margin:0 10px 8px;justify-content:flex-start}
-body.st.light{--bg:#f6f7f9;--p1:#ffffff;--p2:#f1f3f6;--line:#e3e6ec;--ink:#111426;--mut:#5a6377;--dim:#8a92a5;--vio:#5b4ef0;--pink:#e23d86;--cyan:#0892ad;--grn:#0e9f6e;--amb:#d48806;--red:#dc3545;--grad:linear-gradient(#3e63dd,#3e63dd);--hov:#f6f7fb;color-scheme:light}
+body.st.light{--bg:#f7f7fb;--p1:#ffffff;--p2:#f2f2f8;--line:#e6e6ef;--ink:#14142b;--mut:#5d6078;--dim:#9094ab;--vio:#5b5bf0;--pink:#e4407b;--cyan:#0ea5b7;--grn:#12a670;--amb:#e08a00;--red:#e5484d;--grad:linear-gradient(135deg,#7b5cff,#3d7bff);--hov:#f3f3fb;color-scheme:light}
 body.st.light .btn:hover,body.st.light .card.click:hover,body.st.light .tile:hover{border-color:#c5cbd8}
 body.st.light .pill.v{color:#4b3fe0}body.st.light .pill.sim{background:repeating-linear-gradient(135deg,#eceff5 0 4px,#e2e6ee 4px 8px)}
 body.st.light .dot.done{background:#b7bfd3}body.st.light .modal{background:#11142655}body.st.light .drop{border-color:#c3c9d8}
@@ -101,7 +101,7 @@ body.st.light .toast{background:#111426;color:#fff}body.st.light .card,body.st.l
 
 /* ================= REVIEWER APP (Second Look) =================
    Calm, Apple-like: light grey canvas, white cards, one accent, big type for a 50-year-old nurse on a break. Tinder-style stack. */
-body.gm{--bg:#f2f2f7;--card:#fff;--ink:#1d1d1f;--mut:#6e6e73;--line:#e5e5ea;--blue:#0071e3;--teal:#1f9d55;--berry:#e5383b;--lemon:#ff9f0a;--violet:#5e5ce6;--sky:#0071e3;--orange:#0071e3;background:var(--bg);color:var(--ink);color-scheme:light;min-height:100dvh}
+body.gm{--bg:#f4f4fa;--card:#fff;--ink:#14142b;--mut:#6e6e80;--line:#e6e6ef;--blue:#5b5bf0;--teal:#1f9d55;--berry:#e5383b;--lemon:#ff9f0a;--violet:#5e5ce6;--sky:#0071e3;--orange:#0071e3;background:var(--bg);color:var(--ink);color-scheme:light;min-height:100dvh}
 #game{display:none;min-height:100dvh;max-width:460px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom));flex-direction:column;gap:14px;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,system-ui,sans-serif}
 body.gm #game{display:flex}
 #game button{font-family:inherit;cursor:pointer;border:0}
@@ -183,10 +183,50 @@ body.gm #game{max-width:1080px;min-height:calc(100dvh - 58px)}#game>*{width:100%
 #game .gst{display:grid;gap:6px;margin-top:10px}#game .gst a{display:flex;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;background:#f2f2f7;color:#1d1d1f;text-decoration:none;font-weight:500;font-size:15px}#game .gst a.on{background:#eaf3ff;box-shadow:inset 0 0 0 1.5px #0071e3}
 #game .gqs{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#0071e3;color:#fff}#game .gqs .gsm{color:#ffffffcc}
 @media(max-width:820px){#game .gwide{grid-template-columns:minmax(0,1fr)}#gbar .chip{display:none}}
+
+/* v9 light purple-blue platform */
+body.st.light{font-size:13.5px}body.st.light .rail{background:#fff}body.st.light .rail a.on{background:#efefff;color:#3b3bd1}
+body.st.light .btn.go{box-shadow:0 6px 16px -8px #5b5bf0aa}body.st.light .card{border-radius:12px;box-shadow:0 1px 2px #14142b0a,0 8px 24px -16px #14142b22}
+body.st.light h1{font-size:24px;font-weight:650;letter-spacing:-.025em}
+.tiles3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.t3{display:grid;gap:2px;padding:18px 20px;border-radius:14px;background:var(--p1);border:1px solid var(--line);text-decoration:none;color:var(--ink);transition:transform .15s,box-shadow .15s}.t3:hover{transform:translateY(-2px);box-shadow:0 12px 28px -16px #5b5bf055}
+.t3 .l{font-size:13px;color:var(--mut);font-weight:500}.t3 b{font-size:46px;font-weight:650;letter-spacing:-.04em;line-height:1.05}.t3 .s{font-size:12px;color:var(--dim)}
+.guide{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.guide a{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:linear-gradient(135deg,#f1efff,#eaf1ff);text-decoration:none;color:var(--ink)}.guide i{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:700;color:#fff;background:var(--grad)}.guide b{display:block;font-size:13.5px}.guide span{font-size:12px;color:var(--mut)}.guide em{margin-left:auto;font-style:normal;color:var(--vio)}
+.srch2{max-width:280px}.big2{font-size:30px;font-weight:650;letter-spacing:-.03em}
+.cgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.cc{background:var(--p1);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;cursor:pointer;transition:border-color .15s}.cc:hover{border-color:var(--vio)}
+.cbody{display:flex;flex-direction:column;gap:5px;height:190px;overflow:auto}.mb{font-size:12px;line-height:1.4;padding:6px 9px;border-radius:10px;max-width:88%;animation:pop .25s both}.mb.p{background:var(--p2);align-self:flex-start}.mb.a{background:#ecebff;align-self:flex-end}
+.scn input.f{flex:1;height:32px}.scn{display:flex;align-items:center;gap:8px}
+#modal.solid .modal{background:linear-gradient(135deg,#f3f1ff,#eaf2ff)!important;backdrop-filter:none}#modal.solid .modal>div{box-shadow:0 30px 80px -30px #5b5bf055}.signin{display:grid;gap:14px;justify-items:center;text-align:center;max-width:420px;margin:0 auto;padding:18px 6px}.signin h1{font-size:26px!important;line-height:1.2}.sbrand{display:flex;align-items:center;gap:10px;font-size:18px}.sbrand svg{width:34px;height:34px}
+#gbar .gb i{background:none!important;width:22px;height:22px;-webkit-mask:none}
+@media(max-width:760px){.tiles3,.guide{grid-template-columns:1fr}.cgrid{grid-template-columns:1fr}.t3 b{font-size:36px}}
+
+.why{display:grid;gap:22px;max-width:980px}.why section{display:grid;gap:12px;padding:22px;border-radius:16px;background:var(--p1);border:1px solid var(--line)}
+.why .wk{font-size:12px;font-weight:600;color:var(--vio);text-transform:uppercase;letter-spacing:.08em}.why h2{font-size:22px;font-weight:650;letter-spacing:-.02em}
+.wrow{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.wn{display:grid;gap:2px;padding:14px;border-radius:12px;background:var(--p2)}.wn b{font-size:34px;font-weight:700;letter-spacing:-.035em;line-height:1.05}.wn span{font-size:12.5px;color:var(--mut)}
+.ws{margin:0;font-size:12.5px;color:var(--mut)}.ws a{color:var(--vio)}
+.wsteps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.wsteps>div{display:grid;gap:4px;align-content:start;padding:14px;border-radius:12px;background:linear-gradient(160deg,#f4f2ff,#eef4ff)}.wsteps i{font-style:normal;font-size:24px}.wsteps b{font-size:14px}.wsteps span{font-size:12.5px;color:var(--mut)}
+@media(max-width:760px){.wrow,.wsteps{grid-template-columns:1fr}}
+
+#gbar nav a{display:flex;align-items:center;gap:6px}#gbar nav a i{font-style:normal}#gbar nav a.on{background:#efefff;color:#3b3bd1}
+#game .feed2{display:grid;gap:10px}#game .fpost{display:flex;gap:12px;align-items:flex-start;font:15px/1.4 -apple-system,Inter,system-ui}#game .fpost .av{width:40px;height:40px;font-size:16px}
+@media(max-width:820px){body.gm #gbar{backdrop-filter:none;-webkit-backdrop-filter:none;background:#fff}#gbar nav{position:fixed;bottom:0;left:0;right:0;justify-content:space-around;background:#ffffffee;backdrop-filter:blur(14px);border-top:1px solid #e6e6ef;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:30}#gbar nav a{flex-direction:column;gap:0;font-size:11px;padding:4px 8px}#gbar nav a i{font-size:20px}body.gm #game{padding-bottom:84px}}
+
+.rbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.rc{display:grid;gap:10px;align-content:start;padding:16px;border-radius:14px;background:var(--p1);border:1px solid var(--line);border-top:4px solid var(--red)}.rc.g{border-top-color:var(--grn)}.rc.a{border-top-color:var(--amb)}
+.rh{display:flex;gap:12px;align-items:center}.rv{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:700;flex:none}.rh b{font-size:15px}.rs{font-size:36px;font-weight:700;letter-spacing:-.03em;line-height:1}
+.rc .pill[data-tile],td[data-tile]{cursor:pointer}.chip2.on{border-color:var(--vio)!important;background:#efefff;color:#3b3bd1}
+.chat.full{max-height:none;gap:10px}.chat.full .bub{max-width:85%;font-size:14px}.chat.full .bub.ab{align-self:flex-end;margin:0}
+.mathf{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12.5px;background:var(--p2);padding:10px 12px;border-radius:8px;overflow-x:auto;white-space:nowrap}.ppi{display:grid;gap:12px}
+/* reviewer app: Instagram/Tinder polish */
+body.gm{--ig:linear-gradient(135deg,#7b5cff 0%,#c13cff 45%,#ff4f8b 75%,#ff9f45 100%)}
+#game .cb.go{background:var(--ig);box-shadow:0 12px 28px -12px #c13cffaa}#game .gcard{border-radius:28px;box-shadow:0 24px 60px -28px #14142b55,0 2px 6px #14142b0d}
+#game .panel{border-radius:22px;box-shadow:0 10px 30px -20px #14142b40}#game .av{box-shadow:0 0 0 2px #fff,0 0 0 4px #c13cff55}
+#game .stories{display:flex;gap:14px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:none}#game .stories>div{display:grid;justify-items:center;gap:4px;flex:none;width:64px;font-size:11px;color:var(--mut)}
+#game .stories i{width:58px;height:58px;border-radius:50%;padding:3px;background:var(--ig);display:grid;place-items:center;font-style:normal}#game .stories i b{width:100%;height:100%;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:20px;color:var(--ink);border:2px solid #fff}
+#game .gqs{background:var(--ig)!important}
 </style>
 </head>
 <body>
-<div id="studio"><aside class="rail"><div class="brand"><i></i>VirtualHuman</div><nav id="nav" style="display:contents"></nav><div class="sp"></div><button class="btn sm thm" id="thm"></button><div class="who" id="who"></div></aside><main class="page" id="view"></main></div>
+<div id="studio"><aside class="rail"><div class="brand"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><defs><linearGradient id="lg0" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7b5cff"/><stop offset="1" stop-color="#3d7bff"/></linearGradient></defs><rect x="2" y="12" width="5" height="10" rx="1.6" fill="url(#lg0)" opacity=".55"/><rect x="9.5" y="7" width="5" height="15" rx="1.6" fill="url(#lg0)" opacity=".8"/><rect x="17" y="2" width="5" height="20" rx="1.6" fill="url(#lg0)"/></svg>VirtualHuman</div><nav id="nav" style="display:contents"></nav><div class="sp"></div><button class="btn sm thm" id="thm"></button><div class="who" id="who"></div></aside><main class="page" id="view"></main></div>
 <header id="gbar"></header><div id="game"><div class="gh"><h1>Second Look</h1></div></div>
 <canvas id="burst"></canvas><div class="fb" id="fb"></div><div id="modal"></div><div id="tt"></div><div class="toast" id="toast"></div>
 <script src="qrcode.js"></script><script src="stats.js"></script><script src="bank.js"></script><script src="engine.js"></script><script src="validation.js"></script><script src="runs.js"></script><script src="shared.js"></script><script src="studio.js"></script><script src="game.js"></script>

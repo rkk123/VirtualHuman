@@ -33,7 +33,7 @@ A.onData = (fn) => A.listeners.push(fn);
 const fire = () => { for (const f of A.listeners) try { f(); } catch (e) { console.error(e); } };
 let t = 0, pend = null; A.changed = () => { const n = Date.now(); if (n - t < 700) { clearTimeout(pend); pend = setTimeout(A.changed, 750); return; } t = n; fire(); };
 A.route = () => { const h = (location.hash || '').slice(1); const game = h === 'play' || h.startsWith('play-');
-  document.body.classList.toggle('gm', game); document.body.classList.toggle('st', !game);
+  if (game !== document.body.classList.contains('gm')) { const md = document.getElementById('modal'); if (md) { md.innerHTML = ''; md.className = ''; } } document.body.classList.toggle('gm', game); document.body.classList.toggle('st', !game);
   if (game) window.Game && Game.show(h.slice(5)); else window.Studio && Studio.show(h); };
 addEventListener('hashchange', A.route);
 (async () => {
