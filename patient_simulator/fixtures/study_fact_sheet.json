@@ -1,0 +1,46 @@
+{
+  "study_id": "FICTIONAL-STEPS-T2D",
+  "fictional_notice": "FICTIONAL study written for the VirtualHuman demo. It is not a real study, has no sponsor, and is not affiliated with any real trial, clinic or organisation. Names, places, phone numbers and amounts are invented.",
+  "version": "study-fixture-v1",
+  "title": "Riverbend Daily Steps Study (fictional)",
+  "short_name": "the Daily Steps study",
+  "purpose": "To learn whether a 6-month walking and health-coaching program helps adults with type 2 diabetes manage their blood sugar, compared with their usual care.",
+  "intervention": {
+    "type": "behavioral (no study drug)",
+    "description": "Participants in the coaching group get a step-counter wristband, a personal walking plan, and a 20-minute phone call with a health coach every week. Everyone keeps seeing their own doctor and taking their usual medicines.",
+    "randomization": "Yes. After screening, a computer randomly assigns each participant to the coaching group or the usual-care group, like flipping a coin (1 in 2 chance of each).",
+    "placebo": "No placebo. This is not a drug study. People in the usual-care group continue their normal care and are offered the coaching materials when the study ends.",
+    "treatment_not_guaranteed": "Taking part does not guarantee the coaching program, and the program is not a cure; the study is testing whether it helps."
+  },
+  "participation": {
+    "duration": "6 months",
+    "visits": "5 in-person visits: one screening visit (about 2 hours) and 4 study visits at months 1, 2, 4 and 6 (about 1 hour each)",
+    "visit_count": 5,
+    "visit_activities": "A short questionnaire, weight and blood pressure, and a finger-stick blood test for A1c at each study visit.",
+    "between_visits": "Coaching group: one 20-minute phone call per week. Usual-care group: a short check-in call once a month.",
+    "location": "Riverbend Community Research Clinic, 400 Elm Street (fictional), second floor, with an elevator.",
+    "visit_hours": "Weekdays 8:00 AM to 4:00 PM. Some Saturday morning visit times may be available; the coordinator must confirm."
+  },
+  "eligibility_preliminary": {
+    "summary": "Adults aged 40 to 75 with type 2 diabetes for at least one year, who are not using insulin and are able to walk for 10 minutes.",
+    "final_decision": "Final eligibility is decided only at the screening visit, after the coordinator reviews health history and the A1c test. An invitation or this phone call does not mean someone is eligible."
+  },
+  "costs_and_compensation": {
+    "participant_costs": "No cost for study visits, study tests or the coaching program. The study does not bill insurance for study-only tests. Regular medical care is billed as usual.",
+    "compensation": "A $40 gift card for each completed visit, including screening, up to $200 in total."
+  },
+  "transportation": {
+    "support": "Free round-trip rides to study visits through the study's ride service for people living within 15 miles of the clinic, booked by the coordinator at least 2 business days ahead. Free parking in the clinic lot.",
+    "limitations": "Rides are only for study visits, not regular appointments. People living farther than 15 miles may be offered mileage reimbursement instead; the coordinator must confirm."
+  },
+  "next_steps": "With the person's permission, the research coordinator calls within 2 business days to explain the study in more detail, answer questions, go over preliminary eligibility, and schedule a screening visit only if the person wants one. The consent form is reviewed and signed only at the screening visit. Agreeing to the call is not agreeing to join.",
+  "voluntary": "Taking part is voluntary. People can decide not to join, or leave the study at any time, for any reason, without any effect on their regular care at the clinic.",
+  "coordinator_confirms": [
+    "Final eligibility",
+    "Saturday visit availability",
+    "Whether the ride service reaches the person's address",
+    "Mileage reimbursement for people outside the ride area",
+    "Exact visit dates and times"
+  ],
+  "coordinator": {"name": "Jordan Rivera (fictional)", "phone": "555-0142 (fictional)"}
+}

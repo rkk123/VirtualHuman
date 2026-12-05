@@ -24,6 +24,8 @@ class SimulatorConfig:
     include_fixtures: bool = True            # add the labelled synthetic diabetes fixtures
     generation_mode: str = "mock"            # mock | llm
     llm_model: str = "claude-opus-5-5"
+    llm_effort: str = "low"                  # output_config.effort for patient replies (configurable, not tuned)
+    generation_style: str = "intent"         # llm mode: "intent" (write from a turn plan) | "reword" (legacy)
     llm_timeout_s: float = 30.0
     max_turns: int = 12                      # patient replies before the session ends
     policy_temperature: float = 1.0
@@ -40,6 +42,10 @@ def _from_env(base: SimulatorConfig) -> SimulatorConfig:
         kw["patients_path"] = Path(os.environ["PATIENT_SIM_PATIENTS"])
     if os.environ.get("PATIENT_SIM_LLM_MODEL"):
         kw["llm_model"] = os.environ["PATIENT_SIM_LLM_MODEL"]
+    if os.environ.get("PATIENT_SIM_LLM_EFFORT"):
+        kw["llm_effort"] = os.environ["PATIENT_SIM_LLM_EFFORT"].strip().lower()
+    if os.environ.get("PATIENT_SIM_STYLE"):
+        kw["generation_style"] = os.environ["PATIENT_SIM_STYLE"].strip().lower()
     if os.environ.get("PATIENT_SIM_BACKSTORY"):
         kw["use_backstory"] = os.environ["PATIENT_SIM_BACKSTORY"].strip().lower() not in ("0", "false", "no", "off")
     if os.environ.get("PATIENT_SIM_MAX_TURNS"):
@@ -64,6 +70,8 @@ def configure(reload_env: bool = False, **overrides: Any) -> SimulatorConfig:
     if "patients_path" in overrides and overrides["patients_path"] is not None:
         overrides["patients_path"] = Path(overrides["patients_path"])
     cfg = replace(base, **overrides)
+    if cfg.generation_style not in ("intent", "reword"):
+        raise ValueError("generation_style must be 'intent' or 'reword'")
     if cfg.generation_mode not in ("mock", "llm"):
         raise ValueError("generation_mode must be 'mock' or 'llm'")
     if not 1 <= cfg.max_turns <= 50:

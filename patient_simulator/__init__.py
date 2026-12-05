@@ -26,6 +26,7 @@ from patient_simulator.session import SessionEndedError, UnknownSessionError
 __all__ = [
     "start_patient_session", "patient_reply", "end_patient_session", "cleanup_sessions",
     "list_patients", "list_scenarios", "compatible_scenarios", "get_transcript", "configure", "get_config",
+    "list_demo_cases", "get_agent_briefing",
     "UnknownPatientError", "UnknownScenarioError", "UnknownSessionError", "IncompatibleScenarioError",
     "SessionEndedError",
 ]
@@ -86,3 +87,15 @@ def compatible_scenarios(patient_id: str) -> list[str]:
     prof = pats[patient_id]["profile"]
     bs = load_backstory(patient_id)
     return [sid for sid, s in _SCENARIOS.items() if s.compatible(prof, bs)[0]]
+
+
+def list_demo_cases() -> list[dict]:
+    """Clinical-study demo selection: [{patient_id, label, scenario_id, other_scenario_ids}]."""
+    from patient_simulator.study import demo_cases
+    return demo_cases()
+
+
+def get_agent_briefing(patient_id: str) -> dict:
+    """What an outreach agent may know for this patient: fictional study fact sheet + referral note."""
+    from patient_simulator.study import agent_briefing
+    return agent_briefing(patient_id)

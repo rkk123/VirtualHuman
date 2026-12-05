@@ -1,5 +1,7 @@
 # patient_simulator: handoff
 
+> **Study recruitment (current demo focus):** see [`STUDY_HANDOFF.md`](STUDY_HANDOFF.md) for the fictional study, agent briefing, demo patients (`patient_001`, `patient_002`, `patient_003`), patient events and intent-based generation. Sample calls: [`samples/study_calls.md`](samples/study_calls.md).
+
 This module produces **one simulated patient reply per call**. It does not include a conversation runner, an API server or a UI; those belong to the teammate. Everything runs locally in-process.
 
 ## Imports and signatures
