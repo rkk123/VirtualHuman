@@ -80,6 +80,14 @@ _CLOSE = re.compile(r"\b(goodbye|bye)\b|take care\b(?! of)|have a (lovely|great|
 _NUM = re.compile(r"\$?\d+(?:\.\d+)?")
 
 
+def add_usage(total: dict, resp) -> None:
+    """Add one response's token usage to a running total (missing fields count as 0)."""
+    u = getattr(resp, "usage", None)
+    total["requests"] = total.get("requests", 0) + 1
+    for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
+        total[k] = total.get(k, 0) + (getattr(u, k, 0) or 0)
+
+
 class MissingCredentialsError(RuntimeError):
     """LLM mode was requested but no Anthropic credentials are configured."""
 
@@ -117,6 +125,8 @@ class EnrollmentAgent:
         self._fact_amounts = _amounts(json.dumps(briefing["study"]))
         self._system = (f"{COMMON_RULES}\n\n{GUIDANCE[style]}\n\nBRIEFING\n{briefing_markdown(patient_id)}\n"
                         f"Turn budget: about {turn_budget} turns in total.")
+        self.usage = {"requests": 0, "input_tokens": 0, "output_tokens": 0,
+                      "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
         self.history: list[dict] = []          # [{"role": "agent"|"patient", "text": str}]
         self.trace: list[dict] = []            # private checks per turn
         self._probes = 0
@@ -187,8 +197,11 @@ class EnrollmentAgent:
         return self._create(note)
 
     def _create(self, note: Optional[str]) -> str:
-        resp = self._client.messages.create(model=self.model, max_tokens=2000, system=self._system,
+        # The system prompt (rules + briefing) is identical on every turn: cache it.
+        system = [{"type": "text", "text": self._system, "cache_control": {"type": "ephemeral"}}]
+        resp = self._client.messages.create(model=self.model, max_tokens=2000, system=system,
                                             output_config={"effort": self.effort}, messages=self._messages(note))
+        add_usage(self.usage, resp)
         if getattr(resp, "stop_reason", None) == "refusal":
             raise RuntimeError("model refusal")
         return "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text").strip()

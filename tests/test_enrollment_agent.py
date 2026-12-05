@@ -48,7 +48,7 @@ def test_agent_prompt_contains_briefing_but_no_private_patient_data(pid):
     agent = EnrollmentAgent("skilled", pid, client=fake)
     run_simulation(agent, ps, patient_id=pid, scenario_id="study_recruitment", seed=1, max_turns=4, mode="mock")
     for call in fake.calls:
-        blob = (call["system"] + json.dumps(call["messages"])).lower()
+        blob = (call["system"][0]["text"] + json.dumps(call["messages"])).lower()
         assert "riverbend daily steps study" in blob and "referral note" in blob
         for p in PRIVATE:
             assert p not in blob, (pid, p)
@@ -60,7 +60,8 @@ def test_basic_and_skilled_differ_only_in_guidance():
     b.start(); s.start()
     cb, cs = fb.calls[0], fs.calls[0]
     assert cb["model"] == cs["model"] and cb["output_config"] == cs["output_config"] and cb["messages"] == cs["messages"]
-    assert cb["system"].replace(BASIC_GUIDANCE, "X") == cs["system"].replace(SKILLED_GUIDANCE, "X")
+    assert cb["system"][0]["text"].replace(BASIC_GUIDANCE, "X") == cs["system"][0]["text"].replace(SKILLED_GUIDANCE, "X")
+    assert cb["system"][0]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_fact_check_retries_then_defers():

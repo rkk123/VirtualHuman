@@ -115,3 +115,13 @@ Everything except the LLM agents works without a key:
 If patient LLM wording is requested without a key, the patients fall back to templates, a warning is printed, and the
 results file records `patient_generation: "mock (llm requested, no API key)"`. Put the key in `.env`
 (`ANTHROPIC_API_KEY=...`, gitignored) or the environment.
+
+## Keeping API spend bounded
+
+- `run_enrollment.py` prints the planned number of calls and requests before starting, and refuses more than
+  `--max-calls` simulated calls with LLM agents (default 6). Allow a bigger run explicitly, e.g. `--max-calls 30`.
+- Each call is up to `turn_budget` agent requests (x2 with a retry) plus `turn_budget` patient requests in llm mode.
+- Token usage (agent and patient, including prompt-cache reads) is printed at the end and saved under `"usage"`.
+- The agent's rules and briefing are sent as a cached system prompt, so later turns read them from the cache.
+- Cheaper options: `--patient-mode mock` (template wording, no patient requests), `--patient-model <id>` for patient
+  wording, `--model <id>` for the agents, fewer seeds. Use the scripted callers (free) for patient-behaviour checks.
