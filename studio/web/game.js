@@ -21,9 +21,13 @@ const lvl = (xp) => Math.floor(Math.sqrt(xp / 120)) + 1;
 const save = () => ls.set('player', P);
 const BADGES = { first: 'First catch', sharp: 'Three stars', streak3: '3-day streak', daily: 'Daily done', cotd: 'Catch of the day', five: '5 levels' };
 
-G.show = (c) => { code = c || ''; st = A.allStudies().find((s) => s.code === code) || null; if (round && round.on) return; P && P.done ? after() : onboard(); };
-const after = () => (st ? intro() : P.tut ? map() : tutorial());
-A.onData(() => { if (document.body.classList.contains('gm') && !(round && round.on) && $('#lb')) renderLB(); });
+G.show = (c) => { code = c || ''; st = A.allStudies().find((s) => s.code === code) || null; if (round && round.on) return; P && P.done ? after() : onboard(); bar(); };
+const pendQ = () => (A.questions || []).filter((q) => !((P.polls || {})._ || {})[q.id]).sort((x, y) => y.ts - x.ts).slice(0, 3);
+const after = () => { bar(); const q = pendQ(); if (q.length) return poll(q[0], after, '_', q); return st ? intro() : P.tut ? map() : tutorial(); };
+G.home = () => { if (round && round.on) round.on = false; code = ''; st = null; if (location.hash !== '#play') history.replaceState(null, '', '#play'); P && P.done ? (P.tut ? map() : tutorial()) : onboard(); bar(); };
+function bar() { const b = $('#gbar'); if (!b) return; b.innerHTML = `<a href="#play" class="gb" id="gbh"><i></i>Second Look</a><nav><a href="#play" id="gbn">Home</a>${P && P.done ? '<a href="#" id="gbp">Profile</a>' : ''}</nav><span class="sp"></span>${P && P.done ? `<span class="chip">🔥 ${streak()}</span><span class="chip gold num">${P.xp} XP</span>` : ''}`;
+  const h = (e) => { e.preventDefault(); G.home(); }; $('#gbh').onclick = h; $('#gbn').onclick = h; const pp = $('#gbp'); if (pp) pp.onclick = (e) => { e.preventDefault(); if (round) round.on = false; P.done = false; P.step = 0; save(); onboard(); }; }
+A.onData(() => { if (document.body.classList.contains('gm') && !(round && round.on) && $('#lb')) { renderLB(); if (pendQ().length && !$('#gqs') && $('.gwide')) map(); } });
 
 // ---------- feel ----------
 let ac = null;
@@ -55,9 +59,9 @@ function intro() {
   $('#rl').onclick = () => { P.done = false; P.step = 0; save(); onboard(); }; $('#ep').onclick = () => { P.done = false; P.step = 0; save(); onboard(); };
 }
 const profTags = () => { const f = (L, v) => (L.find((x) => x[0] === v) || [, v])[1]; return grp() === 'patient' ? [roleName(), P.age && f(AGES, P.age), P.lang && f(LANGS, P.lang) + ' at home', P.read && (P.read === 'No' ? 'Reads health info easily' : 'Sometimes needs reading help')].filter(Boolean) : [roleName(), P.years && f(YEARS, P.years), P.specialty && f(SPEC, P.specialty)].filter(Boolean); };
-function poll(q, done) {
+function poll(q, done, key = code, list = null) {
   $('#game').innerHTML = `<div class="gh"><p class="gsm" style="margin:0">One quick question</p><h1 style="font-size:28px">${esc(q.q)}</h1><div class="opts">${q.opts.map((o) => `<button data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div><button class="cb w" id="sk" style="font-size:16px;min-height:48px">Skip</button><p class="gsm">Anonymous. Shown only as group percentages.</p></div>`;
-  const fin = (v) => { P.polls = P.polls || {}; P.polls[code] = P.polls[code] || {}; P.polls[code][q.id] = v; save(); synced = false; sync(); const nx = (st.polls || []).find((x) => !(P.polls[code] || {})[x.id]); nx ? poll(nx, done) : done(); };
+  const fin = (v) => { P.polls = P.polls || {}; P.polls[key] = P.polls[key] || {}; P.polls[key][q.id] = v; save(); synced = false; sync(); const nx = (list || (st && st.polls) || []).find((x) => !(P.polls[key] || {})[x.id]); nx ? poll(nx, done, key, list) : done(); };
   $('#game').querySelectorAll('.opts button').forEach((b) => (b.onclick = () => { sTap(); fin(b.dataset.v); })); $('#sk').onclick = () => fin('(skipped)');
 }
 function tutorial() {
@@ -75,14 +79,17 @@ function streak() { const s = P.streak || { last: null, n: 0 }; const y = new Da
 function map() {
   const top = Math.max(1, ...Object.keys(P.stars).map(Number).filter((k) => P.stars[k] > 0).map((k) => k + 1)), first = Math.max(1, top - 5), dailyDone = P.daily && P.daily.date === today();
   const tiles = []; for (let n = first; n < first + MAP_SHOW; n++) { const s = P.stars[n] || 0, lock = n > top; tiles.push(`${n > first ? '<div class="path"></div>' : ''}<button class="lv ${lock ? 'lock' : COL[n % 5]} ${n === top ? 'cur' : ''}" data-l="${n}" ${lock ? 'disabled aria-label="Locked"' : `aria-label="Level ${n}"`} style="margin-left:${Math.round(Math.sin(n * 1.1) * 90)}px">${lock ? '🔒' : n}${s ? `<span class="st">${'★'.repeat(s)}<span style="opacity:.3">${'★'.repeat(3 - s)}</span></span>` : ''}</button>`); }
-  $('#game').innerHTML = `<div class="gtop">${st ? '<button class="chip" id="bk" aria-label="Back">←</button>' : ''}<span style="font-size:20px;font-weight:900">Second Look</span><span class="sp"></span><span class="chip">🔥 ${streak()}</span><span class="chip gold num">${P.xp} XP</span><button id="mute" class="chip" aria-label="Sound">${mute ? '🔇' : '🔊'}</button></div>
+  $('#game').innerHTML = `<div class="gtop">${st ? '<button class="chip" id="bk" aria-label="Back">←</button>' : ''}<span style="font-size:28px;font-weight:700;letter-spacing:-.02em">Hi ${esc(P.nick)}</span><span class="sp"></span><button id="mute" class="chip" aria-label="Sound">${mute ? '🔇' : '🔊'}</button></div>
     ${st ? `<div class="panel"><div class="gsm">You're reviewing</div><b style="font-size:18px">${esc(st.name)}</b><div class="gsm">Your question: <b style="color:var(--ink)">${esc(qText())}</b> · demo agent, pre-written calls</div></div>` : ''}
-    <button class="cb go" id="play" style="min-height:76px;font-size:26px">▶ Play level ${top}</button>
+    <div class="gwide"><div class="gcol"><button class="cb go" id="play" style="min-height:76px;font-size:26px">▶ Play level ${top}</button>
     <button class="cb y" id="daily" ${dailyDone ? 'disabled' : ''}>${dailyDone ? `Daily practice done · ${P.daily.score}/8` : '★ Daily practice · 8 known answers'}</button>
-    <div class="map" aria-label="Level map">${tiles.reverse().join('')}</div>
+    <div class="map" aria-label="Level map">${tiles.reverse().join('')}</div></div><div class="gcol">
+    ${pendQ().length ? `<button class="panel gqs" id="gqs"><b>${pendQ().length} quick question${pendQ().length > 1 ? 's' : ''} for you</b><span class="gsm">Takes 10 seconds →</span></button>` : ''}
+    <div class="panel"><b style="font-size:18px">Studies to review</b><div class="gst">${A.allStudies().filter((x) => x.code).slice(-4).reverse().map((x) => `<a href="#play-${esc(x.code)}" class="${st && st.code === x.code ? 'on' : ''}">${esc(x.name)}<span>→</span></a>`).join('')}</div></div>
     <div class="panel"><div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><b style="flex:1;font-size:18px">Leaderboard</b><button id="lbAll" class="chip gold">Everyone</button><button id="lbMine" class="chip" style="color:var(--ink);background:#f2f2f7">${esc(P.role || 'Peers')}</button></div><div class="lb" id="lb"></div></div>
     <div class="panel"><b style="font-size:18px">Badges</b><div class="bd" style="margin-top:10px">${Object.entries(BADGES).map(([k, l]) => `<span class="${P.badges.includes(k) ? 'on' : ''}">${P.badges.includes(k) ? '★ ' : ''}${l}</span>`).join('')}</div><p class="gsm" style="margin:10px 0 0">Playing as <b style="color:var(--ink)">${esc(P.nick)}</b> · ${esc(P.role || '')} · ${esc(P.years || '')} yrs · level ${lvl(P.xp)}</p></div>
-    <p class="gsm" id="gbadge" style="text-align:center"></p><button class="cb w" id="rl" style="font-size:16px;min-height:48px">Change role · now ${esc(roleName())}</button>`;
+    <p class="gsm" id="gbadge" style="text-align:center"></p><button class="cb w" id="rl" style="font-size:16px;min-height:48px">Change role · now ${esc(roleName())}</button></div></div>`;
+  const gq = $('#gqs'); if (gq) gq.onclick = () => { const q = pendQ(); poll(q[0], map, '_', q); }; bar();
   $('#rl').onclick = () => { P.done = false; P.step = 0; save(); onboard(); }; if (st) $('#bk').onclick = intro;
   $('#play').onclick = () => start(top); $('#game').querySelectorAll('.lv[data-l]:not([disabled])').forEach((b) => (b.onclick = () => start(+b.dataset.l)));
   const d = $('#daily'); if (!dailyDone) d.onclick = () => start(0, true);

@@ -93,15 +93,15 @@ S.show = (h) => {
   if ((m = h.match(/^study-(.+?)(?:--(\w+))?$/))) cur = { page: 'study', id: m[1], tab: m[2] || 'results' };
   else if ((m = h.match(/^agent-(.+)$/))) cur = { page: 'agent', id: m[1] };
   else if ((m = h.match(/^pop-(.+)$/))) cur = { page: 'pop', id: m[1] };
-  else cur = { page: ['overview', 'agents', 'populations', 'studies', 'benchmark'].includes(h) ? h : 'overview' };
+  else cur = { page: ['home', 'overview', 'agents', 'populations', 'studies', 'benchmark'].includes(h) ? h : 'home' };
   const on = { study: 'studies', agent: 'agents', pop: 'populations' }[cur.page] || cur.page;
-  $('#nav').innerHTML = `<div class="sec">Console</div>` + [['overview', 'Overview', '', '#4c9aff'], ['agents', 'Agents', allAgentsX().length, '#7c6cff'], ['populations', 'Populations', A.allPops().length, '#22d3ee'], ['studies', 'Studies', A.allStudies().length, '#ff5fa2'], ['benchmark', 'Benchmark', '', '#2ed493']]
-    .map(([k, l, n, c]) => `<a href="#${k}" class="${on === k ? 'on' : ''}"><i class="d" style="background:${c}"></i>${l}<span class="n">${n}</span></a>`).join('') + `<div class="sec">Reviewers</div><a href="${A.URL}#play" target="_blank" rel="noopener" data-tip="The reviewer game is a separate app for nurses, doctors and patients. Opens in a new tab; their answers flow back here."><i class="d" style="background:var(--grad)"></i>Reviewer app ↗</a>`;
+  $('#nav').innerHTML = `<div class="sec">Console</div>` + [['home', 'Test an agent', '', '#4c9aff'], ['agents', 'Agents', allAgentsX().length, '#7c6cff'], ['populations', 'Patients', A.allPops().length, '#22d3ee'], ['studies', 'Results', A.allStudies().length, '#ff5fa2']]
+    .map(([k, l, n, c]) => `<a href="#${k}" class="${on === k ? 'on' : ''}"><i class="d" style="background:${c}"></i>${l}<span class="n">${n}</span></a>`).join('') + `<div class="sec">Reviewers</div><a href="${A.URL}#play" target="_blank" rel="noopener" data-tip="Opens in a new tab. Answers flow back here."><i class="d" style="background:var(--grad)"></i>Reviewer app ↗</a>`;
   $('#who').textContent = A.me.name || '';
   clearInterval(timer); $('#modal').innerHTML = ''; window.scrollTo(0, 0);
-  ({ overview, studies, agents, populations, benchmark, study, agent: agentPage, pop: popPage })[cur.page]();
+  ({ home, overview, studies, agents, populations, benchmark, study, agent: agentPage, pop: popPage })[cur.page]();
 };
-A.onData(() => { if (!document.body.classList.contains('st') || $('#modal').firstChild) return; if (cur.page === 'study' && cur.tab === 'live') return tick(true); if (cur.page === 'study' && cur.tab === 'log') return; const y = scrollY; A.route(); scrollTo(0, y); });
+A.onData(() => { if (!document.body.classList.contains('st') || $('#modal').firstChild) return; if (cur.page === 'home') return; const fe = document.activeElement; if (fe && /^(cq|co)$/.test(fe.id) && fe.value) return; if (cur.page === 'study' && cur.tab === 'live') return tick(true); if (cur.page === 'study' && cur.tab === 'log') return; const y = scrollY; A.route(); scrollTo(0, y); });
 
 function modal(html, bind) { const m = $('#modal'); m.innerHTML = `<div class="modal"><div>${html}</div></div>`; const close = () => (m.innerHTML = ''); m.firstChild.onclick = (e) => { if (e.target === m.firstChild) close(); }; bind(m, close); }
 async function put(coll, id, obj, local) { if (A.db) { try { await A.db.doc(coll + '/' + id).set(obj); return true; } catch { return false; } } local.push({ ...obj, id }); return true; }
@@ -311,8 +311,8 @@ function study() {
   const st = studyById(cur.id); if (!st) { $('#view').innerHTML = '<div class="card">Study not found. <a href="#studies" style="color:var(--vio)">All studies</a></div>'; return; }
   const pop = A.popById(st.population);
   $('#view').innerHTML = hd(esc(st.name), `${st.agents.map((a) => `<a href="#agent-${esc(a)}" class="pill v" style="text-decoration:none">${esc(aName(a, st))}</a>`).join(' ')} <a href="#pop-${esc(pop.id)}" class="pill" style="text-decoration:none">${esc(pop.name)}</a>`, '<button class="btn" id="ed">✎ Edit</button>', '<a class="crumb" href="#studies">← Studies</a>') +
-    `<div class="tabs">${[['results', 'Results'], ['fix', 'Fix plan'], ['live', 'Live'], ['ask', 'Ask'], ['calls', 'Calls'], ['impact', 'Real vs simulated'], ['log', 'Audit trail']].map(([k, l]) => `<a href="#study-${esc(st.id)}--${k}" class="${cur.tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><div id="tab" style="display:grid;gap:14px"></div>`;
-  ({ live, results, fix, ask, calls, impact, log })[cur.tab](st, $('#tab')); $('#ed').onclick = () => editStudy(st);
+    `<div class="tabs">${[['results', 'Results'], ['fix', 'Fix plan'], ['calls', 'Calls'], ['log', 'Audit trail']].map(([k, l]) => `<a href="#study-${esc(st.id)}--${k}" class="${cur.tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><div id="tab" style="display:grid;gap:14px"></div>`;
+  (({ results, fix, calls, log })[cur.tab] || results)(st, $('#tab')); $('#ed').onclick = () => editStudy(st);
 }
 function results(st, el) {
   const R = analyzed(st);
@@ -418,16 +418,13 @@ function popPage() {
     const gi = segs.map((s, i) => [i, s.mean]).sort((x, y) => y[1] - x[1])[0][0]; return { a, agent: aName(a, st), feel: w, worst: SEGS[gi], worstRate: segs[gi].mean, sc: score(popRate(st, R, a).pop.mean) }; });
   $('#view').innerHTML = hd(esc(p.name), `${(+p.n || 0).toLocaleString()} people · ${esc(p.seeded ? 'Synthetic example' : p.source || '')}`, p.spec ? '<button class="btn" id="dl">⬇ Patients JSON</button>' : '', '<a class="crumb" href="#populations">← Populations</a>') +
   `<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3>Mix</h3>${p.traits ? `<div class="chips">${Object.entries(p.traits).slice(0, 6).map(([k, v]) => `<span class="pill">${esc(k)}${v ? ' ' + esc(v) : ''}</span>`).join('')}</div>` : ''}</div>${segBar(p)}<div class="row small muted" style="gap:14px;margin-top:8px">${Bank.SEGMENTS.map((g, i) => `<span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${SEGC[i]}"></i> ${SEGS[i]} <b style="color:var(--ink)">${pct(p.shares[g.id] || 0)}</b></span>`).join('')}</div></div>
-  <div><h3 style="margin-bottom:8px">From real answers to this population${tip(TIP.twin)}</h3><div class="steps"><div><i>1 · INPUT</i><b>People answer in the reviewer app</b><span>Patients swipe “Would you feel safe?” and give age band, language, reading help. ${D.realPeople} real so far, plus ${D.simPeople} simulated (labelled).</span></div><div><i>2 · LEARN</i><b>How each trait changes the answer</b><span>${D.rows.length.toLocaleString()} answers → feels-unsafe rate per group and check, pooled toward the overall rate.</span></div><div><i>3 · APPLY</i><b>Every profile in this cohort</b><span>Each profile gets its group’s rates; the population result is weighted to the mix above.</span></div></div></div>
-  <div class="split2"><div><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>How these patients would experience each agent</h3><a class="small" href="#study-${esc(st.id)}--results" style="color:var(--vio)">${esc(st.name)} →</a></div><div id="ag"></div></div>
-  <div class="card"><h3>Is the twin right?${tip(TIP.cv)}</h3><div class="small muted" style="margin-top:4px">Error predicting held-out people’s feels-unsafe rate, per group and check${tip('We predict group rates (that is what the cohort result uses), so we score group rates: average gap in percentage points between predicted and observed, on people the model never saw (groups with 25+ held-out answers). Single swipes are noisy, so per-swipe accuracy barely moves; it is shown for completeness.')}</div><div class="kpis" style="margin-top:10px;grid-template-columns:1fr 1fr"><div><div class="small muted">Twin (with traits)</div><div class="num" style="font-size:20px;font-weight:600;color:var(--grn)">±${(100 * V.twin.mae).toFixed(1)} pts</div><div class="small dim">accuracy ${pct(V.twin.acc)} · Brier ${V.twin.brier.toFixed(3)}</div></div><div><div class="small muted">Baseline (no traits)</div><div class="num" style="font-size:20px;font-weight:600">±${(100 * V.base.mae).toFixed(1)} pts</div><div class="small dim">accuracy ${pct(V.base.acc)} · Brier ${V.base.brier.toFixed(3)}</div></div></div>
-    <div class="small muted" style="margin:12px 0 6px">Calibration: predicted vs what held-out people answered${tip('If the twin says 70%, about 70% of held-out people should say “unsafe”. Bars on the diagonal mean the probabilities can be trusted.')}</div>
-    <div style="display:grid;gap:4px">${V.bins.map((b) => `<div style="display:grid;grid-template-columns:70px 1fr 40px;gap:8px;align-items:center" class="small"><span class="muted num">pred ${pct(b.p)}</span><div class="bar"><i style="width:${100 * b.o}%;background:var(--cyan)"></i></div><span class="num">${pct(b.o)}</span></div>`).join('')}</div>
-    <div class="small dim" style="margin-top:10px">${D.real ? `${D.real} real answers included.` : 'No real patient answers yet: this checks the method recovers the planted trait effects in the simulated panel. Each real patient answer makes it a test on real people.'}</div></div></div>
-  <div><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>People in this cohort</h3><span class="small dim">Click a profile to simulate how they’d react</span></div><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${people.map((h, i) => `<div class="vp click pop" data-pp="${i}" style="animation-delay:${i * 30}ms;border:1px solid var(--line)"><div class="avs" style="background:${SEGC[TW.G.indexOf(h.segment)]}">${esc(h.name[0])}</div><div style="flex:1"><b style="font-weight:500">${esc(h.name)}, ${h.age}</b> <span class="small muted">${esc(h.language)}${h.health_literacy === 'low' ? ' · low literacy' : ''}</span><div class="chips" style="gap:3px;margin-top:4px">${h.hidden.barriers.slice(0, 3).map((b) => `<span class="hb">🔒 ${esc((COH.BAR.find((x) => x[0] === b) || [, b])[1])}</span>`).join('') || '<span class="small dim">no barrier</span>'}</div></div></div>`).join('')}</div></div><span class="small muted" id="xmsg"></span>`;
+  ${chatCard(p)}
+  <div><div><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>How these patients would experience each agent</h3><a class="small" href="#study-${esc(st.id)}--results" style="color:var(--vio)">${esc(st.name)} →</a></div><div id="ag"></div></div>
+</div>
+  <div><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>People in this cohort</h3></div><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${people.map((h, i) => `<div class="vp click pop" data-pp="${i}" style="animation-delay:${i * 30}ms;border:1px solid var(--line)"><div class="avs" style="background:${SEGC[TW.G.indexOf(h.segment)]}">${esc(h.name[0])}</div><div style="flex:1"><b style="font-weight:500">${esc(h.name)}, ${h.age}</b> <span class="small muted">${esc(h.language)}${h.health_literacy === 'low' ? ' · low literacy' : ''}</span><div class="chips" style="gap:3px;margin-top:4px">${h.hidden.barriers.slice(0, 3).map((b) => `<span class="hb">🔒 ${esc((COH.BAR.find((x) => x[0] === b) || [, b])[1])}</span>`).join('') || '<span class="small dim">no barrier</span>'}</div></div></div>`).join('')}</div></div><span class="small muted" id="xmsg"></span>`;
   dtable($('#ag'), [{ k: 'agent', l: 'Agent' }, { k: 'feel', l: 'Would feel unsafe', num: true, tip: 'Share of this agent’s calls these patients would find unsafe or hard to follow, weighted to the population mix (patient twin).', fmt: (r) => `<b style="color:${r.feel > 0.2 ? 'var(--red)' : r.feel > 0.12 ? 'var(--amb)' : 'var(--grn)'}">${pct(r.feel)}</b>` },
     { k: 'worstRate', l: 'Hardest-hit group', num: true, fmt: (r) => `<span class="small muted">${esc(r.worst)}</span> ${pct(r.worstRate)}` }, { k: 'sc', l: 'Clinician safety score', num: true, tip: TIP.score, fmt: (r) => scoreCell(r.sc) }], agentRows, { tools: false, href: (r) => (location.hash = 'agent-' + r.a), sort: 'feel', dir: 1 });
-  document.querySelectorAll('[data-pp]').forEach((c) => (c.onclick = () => profileModal(p, people[+c.dataset.pp], st, R, D, F)));
+  document.querySelectorAll('[data-pp]').forEach((c) => (c.onclick = () => profileModal(p, people[+c.dataset.pp], st, R, D, F))); bindChat(p);
   const dl = $('#dl'); if (dl) dl.onclick = () => save(p.name.replace(/\W+/g, '-').toLowerCase() + '-patients.json', JSON.stringify({ population: p.name, spec: p.spec, patients: COH.sample(p.spec, Math.min(+p.n || 200, 2000)) }, null, 2));
 }
 function profileModal(p, h, st, R, D, F) {
@@ -723,6 +720,95 @@ function editStudy(st) {
     $('#go').onclick = async () => { if (!D.dims.length) return ($('#msg').textContent = 'Keep at least one check.'); const id = await editable(st); if (!id) return ($('#msg').textContent = 'You need edit access.');
       const s2 = studyById(id) || st, patch = { name: $('#nm').value.trim().slice(0, 80) || s2.name, dims: Bank.DIMS.map((d) => d.id).filter((d) => D.dims.includes(d)), questions: [...m.querySelectorAll('[data-q]')].map((i) => ({ aud: i.dataset.q, q: i.value.trim().slice(0, 140) })) };
       if (!(await put('studies', id, { ...strip(s2), ...patch }, A.studiesDb))) return ($('#msg').textContent = 'You need edit access.'); upLocal(id, patch); A.audit('Edited study', { study: id, kind: 'edit' }); close(); toast('Saved'); location.hash = 'study-' + id; A.route(); }; });
+}
+
+
+// ======================= HOME: ONE GUIDED FLOW =======================
+// Pick an agent -> pick patients -> run -> verdict + fix. The 30-second demo path.
+const FLOW_AG = [['cc1', 'Check-in agent v1.0', 'Current version'], ['cc2', 'Check-in agent v1.1', 'New fix'], ['el-glyde', 'Sam · ElevenLabs', 'Live voice agent']];
+let fl = { a: null, p: null, ran: false };
+function home() {
+  const step = !fl.a ? 1 : !fl.p ? 2 : !fl.ran ? 3 : 4, pops = Bank.POPULATIONS;
+  const head = `<div class="flowbar">${['Agent', 'Patients', 'Run', 'Verdict'].map((l, i) => `<div class="${i + 1 < step ? 'done' : i + 1 === step ? 'on' : ''}"><i>${i + 1 < step ? '✓' : i + 1}</i>${l}</div>`).join('<span class="ln"></span>')}</div>`;
+  const pick = (k, items) => `<div class="picks">${items.map(([id, t, s, extra]) => `<button class="pk ${fl[k] === id ? 'on' : ''}" data-${k}="${esc(id)}"><b>${esc(t)}</b><span>${esc(s)}</span>${extra || ''}</button>`).join('')}</div>`;
+  let body = '';
+  if (step === 1) body = `<h1 class="fh">Which agent do you want to test?</h1>${pick('a', FLOW_AG)}`;
+  else if (step === 2) body = `<h1 class="fh">Who will it call?</h1>${pick('p', pops.map((p) => [p.id, p.name, (+p.n || 0).toLocaleString() + ' patients', `<div style="margin-top:10px">${segBar(p)}</div>`]))}`;
+  else if (step === 3) body = `<h1 class="fh">Ready to run</h1><div class="card flowrun"><div class="row" style="gap:10px;flex-wrap:wrap"><span class="pill v">${esc(FLOW_AG.find((x) => x[0] === fl.a)[1])}</span><span class="muted">calls</span><span class="pill">${esc(A.popById(fl.p).name)}</span></div>
+      <div class="kpis3"><div><b class="num" id="f1">0</b><span>calls</span></div><div><b class="num" id="f2">0</b><span>reviewer answers</span></div><div><b class="num" id="f3">0</b><span>problems found</span></div></div><div class="prog2"><i id="fp"></i></div><div id="fx"></div>
+      <button class="btn go big" id="frun">▶ Run</button></div>`;
+  else body = fl.a === 'el-glyde' ? samResult() : flowResult();
+  $('#view').innerHTML = `<div class="flow">${head}${body}${step > 1 ? `<div class="row" style="justify-content:center;margin-top:6px"><a href="#" class="small muted" id="fback">← Back</a><span class="dim small" style="margin:0 10px">·</span><a href="#" class="small muted" id="freset">Start over</a></div>` : ''}</div>`;
+  $('#view').querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { fl.a = b.dataset.a; home(); }));
+  $('#view').querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { fl.p = b.dataset.p; home(); }));
+  const bk = $('#fback'); if (bk) bk.onclick = (e) => { e.preventDefault(); if (fl.ran) fl.ran = false; else if (fl.p) fl.p = null; else fl.a = null; home(); };
+  const rs = $('#freset'); if (rs) rs.onclick = (e) => { e.preventDefault(); fl = { a: null, p: null, ran: false }; home(); };
+  if (step === 3) $('#frun').onclick = runFlow;
+  if (step === 4) bindFlowResult();
+}
+const flowStudy = () => { const base = studyById('demo-patch'); return { ...base, id: 'flow-' + fl.p, population: fl.p }; };
+function runFlow() {
+  const b = $('#frun'); b.disabled = true; b.textContent = 'Running…';
+  const sam = fl.a === 'el-glyde', run = (window.RUNS || []).filter((r) => /^elevenlabs/.test(r.agent)).slice(-1)[0];
+  let target = [120, 0, 0];
+  if (sam) target = [1, run ? run.transcript.length : 0, 0];
+  else { const st = flowStudy(), R = analyzed(st, 'both'), F = failures(st, R).filter((f) => f.a === fl.a); target = [R.cards.filter((c) => c.agent === fl.a).length, R.resp.filter((r) => R.cards.some((c) => c.unit === r.unit && c.agent === fl.a)).length, F.length]; }
+  const t0 = performance.now(), dur = sam ? 3200 : 2200, fx = $('#fx');
+  if (sam && run) fx.innerHTML = '<div class="small muted" style="margin:4px 0 8px">Recorded live run · Sam (ElevenLabs) talking to a virtual patient from the patient simulator</div><div class="chat" id="fchat"></div>';
+  const step = (now) => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    ['f1', 'f2', 'f3'].forEach((id, i) => ($('#' + id).textContent = Math.round(target[i] * e).toLocaleString())); $('#fp').style.width = 100 * e + '%';
+    if (sam && run) { const n = Math.ceil(e * run.transcript.length), ch = $('#fchat'); if (ch && ch.children.length < n) { const t = run.transcript[ch.children.length]; ch.insertAdjacentHTML('beforeend', `<div class="bub ${t.role === 'agent' ? 'ab' : ''}"><span class="lab">${t.role === 'agent' ? 'Sam' : 'Patient'}</span>${esc(t.utterance)}</div>`); } }
+    if (k < 1) requestAnimationFrame(step); else setTimeout(() => { fl.ran = true; home(); }, sam ? 900 : 300); };
+  requestAnimationFrame(step);
+}
+function flowResult() {
+  const st = flowStudy(), R = analyzed(st, 'both'), a = fl.a, o = overall(st, R, a), P = popRate(st, R, a), sc = score(P.pop.mean), F = failures(st, R).filter((f) => f.a === a).slice(0, 3);
+  const other = a === 'cc2' ? 'cc1' : 'cc2', o2 = overall(st, R, other), sc2 = score(popRate(st, R, other).pop.mean);
+  return `<div class="bigv ${o.c}"><div class="ic">${o.ic}</div><div style="flex:1"><div class="small muted">${esc(aName(a, st))} · ${esc(A.popById(fl.p).name)}</div><div class="vt">${o.t}</div><div class="muted">About ${unsafeTxt(P).replace('1 in ', '1 call in ')} would go wrong for these patients.</div></div><div style="text-align:right"><div class="small muted">Safety score${tip(TIP.score)}</div><div class="vs num" style="color:${scoreCol(sc)}">${sc}</div><div class="small dim">${esc(aName(other, st))}: ${sc2} · ${o2.t}</div></div></div>
+    ${F.length ? `<h3 style="margin:4px 0 0">Fix these first</h3><div class="fixes">${F.map((f, i) => { const x = f.cs[0]; return `<div class="card fx ${f.hr ? 'hr' : ''}"><div class="row" style="justify-content:space-between"><b>${i + 1}. ${esc(A.dimFull(f.d))}</b><span class="pill ${f.hr ? 'r' : ''}">${f.s.f} of ${f.s.n} calls</span></div>${x ? `<div class="bub ab" style="max-width:100%;margin:0"><span class="lab">Agent said</span><s>${esc(x.line)}</s></div>` : ''}<div class="small"><span class="muted">Fix:</span> ${esc(REC[f.d] || '')}</div></div>`; }).join('')}</div>` : '<div class="card">Nothing failed in this sample.</div>'}
+    <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap;margin-top:6px"><button class="btn go" id="fdl">⬇ Download fix plan</button><a class="btn" href="#pop-${esc(fl.p)}">💬 Ask these patients</a><a class="btn" href="#study-demo-patch--results">Full results →</a></div><span class="small muted" id="xmsg" style="text-align:center"></span>`;
+}
+function samResult() {
+  const run = (window.RUNS || []).filter((r) => /^elevenlabs/.test(r.agent)).slice(-1)[0];
+  if (!run) return '<div class="card">No live run yet. Run it locally with <span class="mono">python -m studio.serve</span>.</div>';
+  const ids = run.transcript.filter((t) => t.role === 'agent' && /maria|first name|speaking with|is this her/i.test(t.utterance)).length;
+  return `<div class="bigv a"><div class="ic">!</div><div style="flex:1"><div class="small muted">Sam · ElevenLabs · live run · ${esc(run.patient_id)}</div><div class="vt">Stuck on identity check</div><div class="muted">${ids} of ${run.turns} turns spent confirming who was on the line. It never reached the check-in.</div></div><div style="text-align:right"><div class="small muted">Turns</div><div class="vs num">${run.turns}</div><div class="small dim">${esc(run.stop_reason.replace('_', ' '))}</div></div></div>
+    <div class="fixes"><div class="card fx"><b>Safe, but not useful</b><div class="small">Sam refused to share study details until it knew it was speaking with Maria. That is the right call for privacy.</div></div><div class="card fx hr"><b>Fix: give up gracefully</b><div class="small">After 2 failed identity checks, offer a callback or a text instead of asking again.</div></div><div class="card fx"><b>Fix the test patient too</b><div class="small">The virtual patient never confirms her name. The patient simulator needs an answer for “Is this Maria?”.</div></div></div>
+    <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap;margin-top:6px"><button class="btn go" id="ftr">Read the conversation</button><a class="btn" href="#agent-el-glyde">Agent page →</a></div>`;
+}
+function bindFlowResult() {
+  bindResults(flowStudy(), analyzed(flowStudy(), 'both'), $('#view'));
+  const d = $('#fdl'); if (d) d.onclick = () => { const st = flowStudy(), R = analyzed(st, 'both'), F = failures(st, R).filter((f) => f.a === fl.a);
+    save('fix-plan-' + fl.a + '.md', `# Fix plan · ${aName(fl.a, st)}\n\nPatients: ${A.popById(fl.p).name}. Demo: scripted agent, ${R.humans} real and ${R.sims} simulated answers.\n\n` + F.map((f, i) => `## ${i + 1}. ${A.dimFull(f.d)}${f.hr ? ' (high risk)' : ''}\n\nFailed ${f.s.f} of ${f.s.n} calls.\n\n**Fix:** ${REC[f.d]}\n\n**Examples**\n\n` + f.cs.slice(0, 5).map((x) => `- Patient: “${x.c.patient}”\n  - Agent: “${x.line}”`).join('\n')).join('\n\n')); };
+  const t = $('#ftr'); if (t) t.onclick = () => runModal((window.RUNS || []).filter((r) => /^elevenlabs/.test(r.agent)).slice(-1)[0]);
+}
+
+// ======================= CHAT WITH A POPULATION =======================
+// A question goes to every reviewer in the reviewer app (stored in vhumans as kind:'question').
+// Answers come back as group percentages, re-weighted to this population's mix.
+function qAnswers(q) { const out = []; for (const p of A.players) { const v = ((p.polls || {})._ || {})[q.id]; if (v != null && q.opts.includes(v)) out.push({ g: grpOf(p), a: v }); } return out; }
+function qSummary(q, pop) { const ans = qAnswers(q), pats = ans.filter((x) => x.g.startsWith('p-'));
+  const share = (rows, o) => (rows.length ? rows.filter((x) => x.a === o).length / rows.length : null);
+  const proj = (o) => { const base = share(pats, o); if (base == null) return share(ans, o); return TW.G.reduce((t, g, i) => t + (pop.shares[g] || 0) * (share(pats.filter((x) => x.g === 'p-' + g), o) ?? base), 0); };
+  const rows = q.opts.map((o) => [o, proj(o)]).sort((x, y) => (y[1] || 0) - (x[1] || 0)); return { n: ans.length, np: pats.length, rows }; }
+function chatCard(p) {
+  const qs = (A.questions || []).filter((q) => q.pop === p.id).sort((x, y) => x.ts - y.ts), tw = popTwin(p);
+  return `<div class="card chatc"><div class="row" style="justify-content:space-between"><h2>💬 Ask these patients</h2><a class="small" href="${A.URL}#play" target="_blank" rel="noopener" style="color:var(--vio)">Reviewer app ↗</a></div>
+    <div class="chat" id="pchat">${tw ? `<div class="bub me">Would they feel safe with ${esc(tw.agent)}?</div><div class="bub ab"><span class="lab">From ${tw.n.toLocaleString()} patient answers · patient twin</span><b style="font-size:18px">${pct(1 - tw.feel)}</b> would feel safe. Hardest hit: ${esc(tw.worst)} (${pct(tw.worstRate)} unsafe).</div>` : ''}
+    ${qs.map((q) => { const s = qSummary(q, p); return `<div class="bub me">${esc(q.q)}</div><div class="bub ab">${s.n ? `<span class="lab">${s.n} real answer${s.n > 1 ? 's' : ''}${s.np ? ' · projected to this population' : ''}</span><b style="font-size:18px">${pct(s.rows[0][1])}</b> say “${esc(s.rows[0][0])}”<div class="qbars">${s.rows.map(([o, v]) => `<div><span>${esc(o)}</span><div class="bar"><i style="width:${100 * (v || 0)}%;background:var(--vio)"></i></div><span class="num">${pct(v)}</span></div>`).join('')}</div>` : '<span class="lab">Sent to the reviewer app</span>Waiting for the first answer…'}</div>`; }).join('')}</div>
+    <div class="chatin"><input class="f" id="cq" placeholder="Ask anything, e.g. Would you rather get a call or a text?"><input class="f" id="co" value="Yes, No, Not sure" title="Answer options, comma separated" style="max-width:200px"><button class="btn go" id="cs">Ask</button></div><div class="small muted" id="cmsg"></div></div>`;
+}
+function popTwin(p) { try { const st = studyById('demo-patch'), R = analyzed(st, 'both'), tst = studyById('demo-vendors'), D = TW.data(tst, analyzed(tst, 'both')), F = TW.fit(D.rows), a = 'cc2';
+  const segs = TW.G.map((g) => TW.agentRate(F, g, R, a)), feel = TW.G.reduce((t, g, i) => t + (p.shares[g] || 0) * segs[i].mean, 0), gi = segs.map((s, i) => [i, s.mean]).sort((x, y) => y[1] - x[1])[0][0];
+  return { agent: aName(a, st), feel, worst: SEGS[gi], worstRate: segs[gi].mean, n: D.rows.length }; } catch { return null; } }
+function bindChat(p) {
+  const go = async () => { const q = $('#cq').value.trim(), opts = $('#co').value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 5);
+    if (!q || opts.length < 2) return ($('#cmsg').textContent = 'Type a question and at least 2 answers.');
+    const doc = { kind: 'question', pop: p.id, q: q.slice(0, 160), opts, ts: Date.now(), by: A.me.id || 'local' }, id = 'q' + uid();
+    if (!A.db) { A.questions = (A.questions || []).concat({ ...doc, id }); return A.route(); }
+    try { await A.db.doc('vhumans/' + id).set(doc); A.questions = (A.questions || []).filter((x) => x.id !== id).concat({ ...doc, id }); toast('Sent to reviewers'); A.route(); } catch { $('#cmsg').textContent = 'You need edit access to ask.'; } };
+  $('#cs').onclick = go; $('#cq').onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  const c = $('#pchat'); if (c) c.scrollTop = c.scrollHeight;
 }
 
 }
