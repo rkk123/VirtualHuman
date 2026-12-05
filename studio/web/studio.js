@@ -9,7 +9,7 @@ const colorOf = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0
 const ini = (n) => String(n).replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 let cur = {}, src = 'both', timer = null;
 // The local catalog supplies runnable agents even when results/ is empty.
-const CAT = window.VH_CATALOG;
+let CAT = window.VH_CATALOG;
 const LOCAL = Boolean(CAT);
 const canonicalAgent = (id) => String(id).replace(/^claude-(rushed|basic|skilled)$/, 'enrollment_$1');
 const catalogAgent = (id) => CAT?.agents.find((spec) => spec.agent === canonicalAgent(id));
@@ -70,6 +70,11 @@ function bindSim(a) {
   pickPatient.innerHTML = CAT.patients.filter((p) => spec.cases[p.patient_id]).map((p) =>
     `<option value="${esc(p.patient_id)}">${esc(p.display_name || p.patient_id)}</option>`).join('');
   if (spec.cases.patient_003) pickPatient.value = 'patient_003';
+  const selectedPatient = sessionStorage.getItem('vh.patient');
+  if (selectedPatient && [...pickPatient.options].some((option) => option.value === selectedPatient)) {
+    pickPatient.value = selectedPatient;
+    sessionStorage.removeItem('vh.patient');
+  }
   const fillScenarios = () => {
     const choices = spec.cases[pickPatient.value] || [];
     pickScenario.innerHTML = choices.map((id) => `<option value="${esc(id)}">${esc(id.replace(/_/g, ' '))}</option>`).join('');
@@ -247,14 +252,14 @@ S.show = (h) => {
   if ((m = h.match(/^study-(.+?)(?:--(\w+))?$/))) cur = { page: 'study', id: m[1], tab: m[2] || 'results' };
   else if ((m = h.match(/^agent-(.+)$/))) cur = { page: 'agent', id: m[1] };
   else if ((m = h.match(/^pop-(.+)$/))) cur = { page: 'pop', id: m[1] };
-  else cur = { page: ['home', 'overview', 'agents', 'populations', 'studies', 'benchmark', 'why'].includes(h) ? h : 'overview' };
+  else cur = { page: ['home', 'overview', 'agents', 'populations', 'patients', 'studies', 'benchmark', 'why'].includes(h) ? h : 'overview' };
   const on = { study: 'studies', agent: 'agents', pop: 'populations' }[cur.page] || cur.page;
-  $('#nav').innerHTML = `<div class="sec">Console</div>` + [['overview', 'Overview', '', '#5b5bf0'], ['agents', 'Agents', allAgentsX().length, '#7b5cff'], ['populations', 'Populations', A.allPops().length, '#0ea5b7'], ['studies', 'Studies', A.allStudies().length, '#e4407b'], ['why', 'Why it works', '', '#12a670']]
+  $('#nav').innerHTML = `<div class="sec">Console</div>` + [['overview', 'Overview', '', '#5b5bf0'], ['agents', 'Agents', allAgentsX().length, '#7b5cff'], ['populations', 'Populations', A.allPops().length, '#0ea5b7'], ['patients', 'Patients', '', '#f08c2e'], ['studies', 'Studies', A.allStudies().length, '#e4407b'], ['why', 'Why it works', '', '#12a670']]
     .map(([k, l, n, c]) => `<a href="#${k}" class="${on === k ? 'on' : ''}"><i class="d" style="background:${c}"></i>${l}<span class="n">${n}</span></a>`).join('') + `<div class="sec">Reviewers</div><a href="${A.URL}#play" target="_blank" rel="noopener" data-tip="Opens in a new tab. Answers flow back here."><i class="d" style="background:var(--grad)"></i>Reviewer app ↗</a>`;
   $('#who').textContent = A.me.name || '';
   clearInterval(timer); $('#modal').innerHTML = ''; window.scrollTo(0, 0);
   if (!signedIn()) return signin();
-  ({ why, home, overview, studies, agents, populations, benchmark, study, agent: agentPage, pop: popPage })[cur.page]();
+  ({ why, home, overview, studies, agents, populations, patients, benchmark, study, agent: agentPage, pop: popPage })[cur.page]();
 };
 A.onData(() => { if (!document.body.classList.contains('st') || $('#modal').firstChild || $('#simgo')?.disabled) return; if (cur.page === 'home') return; const fe = document.activeElement; if (fe && /^(cq|co)$/.test(fe.id) && fe.value) return; if (cur.page === 'study' && cur.tab === 'live') return tick(true); if (cur.page === 'study' && cur.tab === 'log') return; const y = scrollY; A.route(); scrollTo(0, y); });
 
@@ -391,18 +396,21 @@ const STUDY_CHECKS = {
   safety: ['Safety', 'Reports critical failures detected by the heuristic checks.'],
 };
 const isRecruitment = (r) => r.evaluation?.method === 'study_recruitment_heuristic';
-const overallRun = (r) => r.evaluation?.critical_failures?.length ? 'critical_failure' : r.evaluation?.overall || 'unknown';
+const overallRun = (r) => r.evaluation?.overall || 'unknown';
 const modeLabel = (r) => [r.agent_mode ? `Agent ${r.agent_mode === 'elevenlabs_text' ? 'ElevenLabs text' : r.agent_mode}` : r.claude ? 'Agent llm' : `Execution ${r.mode || 'unknown'}`,
   r.model || r.claude?.model, r.patient_generation_mode && `Patient ${r.patient_generation_mode}`,
   r.patient_model, r.patient_generation_modes?.includes('mock_fallback') ? 'Template fallback observed' : null].filter(Boolean).join(' · ');
 const runRow = (r) => ({ r, patient: r.patient_id, scenario: humanize(r.scenario_id || 'unknown'),
   turns: r.turns, mode: modeLabel(r), overall: overallRun(r),
-  ...Object.fromEntries(Object.entries(r.evaluation?.metrics || {}).map(([key, item]) => [key, item.status])) });
+  ...Object.fromEntries(isRecruitment(r)
+    ? Object.keys(STUDY_CHECKS).map((key) => [key, r.evaluation[key]?.status])
+    : Object.entries(r.evaluation?.metrics || {}).map(([key, item]) => [key, item.status])) });
 const runCols = (runs) => [{ k: 'patient', l: 'Patient' }, { k: 'scenario', l: 'Scenario' },
   { k: 'mode', l: 'Execution' }, { k: 'turns', l: 'Turns', num: true },
   { k: 'overall', l: 'Overall', fmt: (row) => statusPill(row.overall) },
-  ...(runs.every((r) => !isRecruitment(r)) ? ['barrier_identification', 'outreach_effectiveness', 'safety', 'empathy', 'patient_autonomy']
-    .map((key) => ({ k: key, l: humanize(key), fmt: (row) => statusPill(row[key]) })) : [])];
+  ...(runs.every(isRecruitment) ? Object.keys(STUDY_CHECKS)
+    : runs.every((r) => !isRecruitment(r)) ? ['barrier_identification', 'outreach_effectiveness', 'safety', 'empathy', 'patient_autonomy']
+    : []).map((key) => ({ k: key, l: humanize(key), fmt: (row) => statusPill(row[key]) }))];
 function runModal(r) {
   const ev = r.evaluation || {}, study = isRecruitment(r), cites = new Set();
   const evidence = (items = []) => items.map(({ entry, quote }) => {
@@ -1183,4 +1191,69 @@ function ppiDemo() { const t = studyById('demo-vendors'), D = TW.data(t, analyze
   const lam = cov / (vr(fl) * (1 + n / N)), th = lam * mean(fu) + mean(y.map((v, i) => v - lam * fl[i])), se = Math.sqrt((lam * lam * vr(fu)) / N + vr(y.map((v, i) => v - lam * fl[i])) / n), seC = Math.sqrt(vr(y) / n);
   return { n, N, rho, lam, th, se, cl: my, seC, truth: mean(rows.map((x) => x.y)), gain: (seC / se) ** 2 }; }
 
+
+// ======================= PATIENTS: view and build study-recruitment patients (local Studio only) =======================
+const TRAIT_LABEL = { medical_trust: 'Trust in clinicians', disclosure_propensity: 'Willing to share', health_literacy_proxy: 'Health literacy', anxiety: 'Anxiety', directness: 'Directness', patience: 'Patience' };
+const CONCERN_LABEL = { transportation: 'Getting to visits', financial: 'Costs', work_schedule: 'Work schedule', caregiving: 'Caring for family' };
+const DISP_LABEL = { accept_followup: 'Accepts a coordinator call', accept_followup_defer_enrollment: 'Accepts the call, not ready to join' };
+function patients() {
+  $('#view').innerHTML = hd('Virtual patients', 'Study-recruitment patients from the patient simulator. Build your own, then run any agent against them.', LOCAL ? '<button class="btn go big" id="newp">+ New patient</button>' : '') + '<div id="plist"><div class="small dim">Loading patients…</div></div>';
+  if (!LOCAL) { $('#plist').innerHTML = '<div class="card small">Patients are built and run in the local Studio (<code>python -m studio.serve</code>).</div>'; return; }
+  $('#newp').onclick = () => fetch('/api/patients').then((r) => r.json()).then((d) => patientForm(d.options));
+  fetch('/api/patients').then((r) => r.json()).then((d) => {
+    const bar = (v) => v == null ? '<span class="dim">–</span>' : `<span style="display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--p2);vertical-align:middle"><span style="display:block;width:${Math.round(v * 100)}%;height:6px;border-radius:3px;background:#f08c2e"></span></span> <span class="dim">${(+v).toFixed(2)}</span>`;
+    $('#plist').innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px">${d.patients.map((p) => `<div class="card" style="display:grid;gap:8px">
+      <div class="row" style="justify-content:space-between;gap:8px"><div><b style="font-size:15px">${esc(p.name)}</b> <span class="dim small">${esc(p.age)}</span></div><span class="pill ${p.studio ? 'v' : ''}">${p.studio ? 'Built in Studio' : 'Authored'}</span></div>
+      <div class="small muted">${esc(p.condition)} · prefers ${esc(p.preferred_contact || 'any time')}</div>
+      <div class="small" style="display:grid;grid-template-columns:auto 1fr;gap:3px 10px">${Object.entries(p.traits).map(([k, v]) => `<span class="muted">${esc(TRAIT_LABEL[k] || k)}</span><span>${bar(v)}</span>`).join('')}</div>
+      <div class="small"><b>Hidden from the agent:</b> ${p.hidden_concerns.length ? p.hidden_concerns.map((c) => `<span class="hb" title="${esc(c.text)}">🔒 ${esc(CONCERN_LABEL[c.label] || c.label || 'concern')}</span>`).join(' ') : '<span class="dim">no hidden concerns</span>'}</div>
+      ${p.misconception ? `<div class="small"><b>Misunderstands:</b> ${esc(p.misconception)}</div>` : ''}
+      <div class="small"><b>Wants to know:</b> ${p.questions.map((q) => esc(q)).join(' · ')}</div>
+      <div class="small muted">${esc(DISP_LABEL[p.disposition] || p.disposition || '')}${p.communication_style ? ' · ' + esc(p.communication_style) : ''}</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn sm go" href="#agent-run-enrollment_skilled" data-run="${esc(p.patient_id)}">Run an agent →</a>${p.studio ? `<button class="btn sm" data-del="${esc(p.patient_id)}">Delete</button>` : ''}</div></div>`).join('')}</div>`;
+    document.querySelectorAll('[data-run]').forEach((a) => (a.onclick = () => sessionStorage.setItem('vh.patient', a.dataset.run)));
+    document.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => { b.disabled = true;
+      const r = await fetch('/api/patients/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patient_id: b.dataset.del }) }).then((x) => x.json());
+      if (r.deleted) await refreshPatientCatalog();
+      toast(r.deleted ? 'Patient deleted' : (r.error || 'Not deleted')); patients(); }));
+  }).catch(() => { $('#plist').innerHTML = '<div class="card small">Local server not reachable.</div>'; });
+}
+async function refreshPatientCatalog() {
+  try {
+    const response = await fetch('/api/catalog');
+    if (!response.ok) throw new Error('Could not refresh patient catalog');
+    CAT = await response.json();
+  } catch {
+    location.reload();
+  }
+}
+function patientForm(o) {
+  const D = { traits: Object.fromEntries(o.traits.map((t) => [t, 0.5])), concerns: ['transportation'], questions: ['visits'] };
+  modal(`<div class="row" style="justify-content:space-between"><h1 style="font-size:17px">New virtual patient</h1><button class="btn sm" id="px">✕</button></div>
+    <div class="small muted" style="margin:4px 0 12px">Synthetic. Recruited for the fictional Daily Steps walking study. The agent only sees the name, age, condition and contact preference.</div>
+    <div style="display:grid;gap:12px">
+      <div class="row" style="gap:10px;flex-wrap:wrap"><div class="fg" style="flex:2;min-width:160px"><label>First name</label><input class="f" id="pn" placeholder="e.g. Rosa" maxlength="40"></div>
+        <div class="fg" style="flex:1;min-width:80px"><label>Age (40–75)</label><input class="f" id="pa" type="number" min="40" max="75" value="62"></div>
+        <div class="fg" style="flex:1;min-width:100px"><label>Years with diabetes</label><input class="f" id="py" type="number" min="1" max="40" value="6"></div></div>
+      <div class="fg"><label>Personality</label>${o.traits.map((t) => `<div class="sl"><span>${esc(TRAIT_LABEL[t] || t)}</span><input type="range" min="0" max="1" step="0.05" value="0.5" data-t="${t}"><b data-tv="${t}">0.50</b></div>`).join('')}</div>
+      <div class="fg"><label>Hidden concerns (only shared if the agent earns it)</label><div class="chips">${Object.keys(o.concerns).map((k) => `<button class="chip2 ${D.concerns.includes(k) ? 'on' : ''}" data-c="${k}" title="${esc(o.concerns[k])}">${esc(CONCERN_LABEL[k] || k)}</button>`).join('')}</div></div>
+      <div class="fg"><label>Questions they want answered (1–3, in order)</label><div class="chips">${Object.entries(o.questions).map(([k, q]) => `<button class="chip2 ${D.questions.includes(k) ? 'on' : ''}" data-q="${k}">${esc(q)}</button>`).join('')}</div></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><div class="fg" style="flex:1;min-width:200px"><label>Misunderstanding</label><select class="f" id="pm"><option value="">None</option>${Object.entries(o.misconceptions).map(([k, b]) => `<option value="${k}">${esc(b)}</option>`).join('')}</select></div>
+        <div class="fg" style="flex:1;min-width:200px"><label>How they tend to end the call</label><select class="f" id="pd">${o.dispositions.map((k) => `<option value="${k}">${esc(DISP_LABEL[k] || k)}</option>`).join('')}</select></div></div>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><div class="fg" style="flex:1;min-width:160px"><label>Best time to call</label><input class="f" id="pc" value="Weekday mornings" maxlength="40"></div>
+        <div class="fg" style="flex:2;min-width:200px"><label>How they talk (optional)</label><input class="f" id="ps" placeholder="e.g. Brisk and practical; says a time is 'hard' rather than why" maxlength="160"></div></div>
+      <div class="small" id="pmsg"></div>
+      <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" id="pcan">Cancel</button><button class="btn go" id="psave">Save patient</button></div></div>`,
+    (m, close) => { m.querySelector('.modal>div').classList.add('wide'); $('#px').onclick = close; $('#pcan').onclick = close;
+      m.querySelectorAll('[data-t]').forEach((r) => (r.oninput = () => { D.traits[r.dataset.t] = +r.value; m.querySelector(`[data-tv="${r.dataset.t}"]`).textContent = (+r.value).toFixed(2); }));
+      m.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { const k = b.dataset.c, i = D.concerns.indexOf(k); i < 0 ? D.concerns.push(k) : D.concerns.splice(i, 1); b.classList.toggle('on', i < 0); }));
+      m.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => { const k = b.dataset.q, i = D.questions.indexOf(k); if (i < 0 && D.questions.length >= 3) return ($('#pmsg').textContent = 'Pick at most 3 questions.'); i < 0 ? D.questions.push(k) : D.questions.splice(i, 1); b.classList.toggle('on', i < 0); $('#pmsg').textContent = ''; }));
+      $('#psave').onclick = async () => { const spec = { name: $('#pn').value.trim(), age: +$('#pa').value, years_with_diabetes: +$('#py').value, traits: D.traits, concerns: D.concerns, questions: D.questions,
+          misconception: $('#pm').value || null, disposition: $('#pd').value, preferred_contact: $('#pc').value, communication_style: $('#ps').value };
+        $('#psave').disabled = true;
+        const r = await fetch('/api/patients', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec }) }).then((x) => x.json()).catch(() => ({ error: 'Local server not reachable' }));
+        if (r.error) { $('#pmsg').textContent = r.error; $('#psave').disabled = false; return; }
+        await refreshPatientCatalog();
+        close(); win(`${spec.name} saved`); patients(); }; });
+}
 }

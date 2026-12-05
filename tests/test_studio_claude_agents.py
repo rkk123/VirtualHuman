@@ -44,7 +44,11 @@ def test_missing_key_gives_a_clear_error(monkeypatch, agent, options):
         serve.run_one(agent, "patient_003", "study_recruitment", **options)
 
 
-def test_run_saves_scored_claude_result_with_real_usage_accounting(monkeypatch, tmp_path):
+@pytest.mark.parametrize(("agent", "options", "budget"), [
+    ("enrollment_basic", {"agent_mode": "llm", "max_turns": 6}, 6),
+    ("claude-basic", {}, 7),
+])
+def test_run_saves_scored_claude_result_with_real_usage_accounting(monkeypatch, tmp_path, agent, options, budget):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-used")
     monkeypatch.setattr(serve, "RESULTS", tmp_path)
     lines = iter([
@@ -70,17 +74,17 @@ def test_run_saves_scored_claude_result_with_real_usage_accounting(monkeypatch, 
     playback = mock.Mock(**{"status.return_value": {"provider": "macos"}})
     with mock.patch.object(serve, "voice_run") as voice_run:
         voice_run.return_value.__enter__.return_value = playback
-        result = serve.run_one("enrollment_basic", "patient_003", "study_recruitment", voice=True,
-                               agent_mode="llm", model="test-model", effort="medium", max_turns=6)
+        result = serve.run_one(agent, "patient_003", "study_recruitment", voice=True,
+                               model="test-model", effort="medium", **options)
     assert playback.speak.call_args_list == [
         mock.call(turn["role"], turn["utterance"]) for turn in result["transcript"]
     ]
     assert result["agent"] == "enrollment_basic" and result["mode"] == "live"
-    assert result["agent_mode"] == "llm" and result["max_turns"] == 6
+    assert result["agent_mode"] == "llm" and result["max_turns"] == budget
     assert result["model"] == "test-model" and result["effort"] == "medium"
     claude = result["claude"]
     assert {k: claude[k] for k in ("model", "effort", "turn_budget")} == {
-        "model": "test-model", "effort": "medium", "turn_budget": 6
+        "model": "test-model", "effort": "medium", "turn_budget": budget
     }
     requests = client.messages.create.call_count
     assert requests > 0
@@ -98,3 +102,20 @@ def test_run_saves_scored_claude_result_with_real_usage_accounting(monkeypatch, 
     assert json.loads(path.read_text())["claude"] == claude
     assert serve.saved_runs()[0]["claude"] == claude
     assert "private" not in serve.saved_runs()[0]
+
+
+def test_static_files_are_not_cached():
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        for path, marker in (("/studio.js", b"STUDY_CHECKS"), ("/runs.js", b"window.VH_CATALOG")):
+            with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}{path}", timeout=5) as r:
+                assert r.headers.get_all("Cache-Control") == ["no-store"]
+                assert marker in r.read()
+    finally:
+        srv.shutdown()
+        srv.server_close()

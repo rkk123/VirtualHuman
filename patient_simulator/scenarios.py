@@ -107,7 +107,7 @@ def scenario_signals(text: str) -> dict[str, int]:
     if not out.get("offers_coordinator") and ("coordinator" in t or (_COORD_NAME and _COORD_NAME in t)):
         if re.search(r"would you like [^.?!]{0,40}\b(to )?(call|contact|reach|give you a call)\b[^.?!]*\?|"
                      r"would it help (if|to have) [^.?!]{0,40}\b(call|contact)|"
-                     r"\b(a )?(phone )?call from (the )?(research )?(coordinator|" + re.escape(_COORD_NAME or "coordinator") + r")[^.?!]*\?", t):
+                     r"\b(a )?(phone )?call from (the |our |a )?(research |study )?(coordinator|" + re.escape(_COORD_NAME or "coordinator") + r")[^.?!]*\?", t):
             out["offers_coordinator"] = 1
     # "doesn't sign you up" / "you don't have to enroll" reassure; they are not pressure.
     if out.get("pressures_enrollment") and re.search(

@@ -44,8 +44,14 @@ def _personas_file() -> dict:
     return json.loads(PERSONAS_PATH.read_text())
 
 
+def all_personas() -> list[dict]:
+    """Authored fixture personas, then patients built in Studio (data/studio/patients.json)."""
+    from patient_simulator.custom import load_records
+    return _personas_file()["personas"] + [r["study_persona"] for r in load_records()]
+
+
 def study_persona(patient_id: str) -> Optional[dict]:
-    for p in _personas_file()["personas"]:
+    for p in all_personas():
         if p["patient_id"] == patient_id:
             return copy.deepcopy(p)
     return None
@@ -54,7 +60,7 @@ def study_persona(patient_id: str) -> Optional[dict]:
 def demo_cases() -> list[dict]:
     """Clinical-study demo selection list (for Studio)."""
     return [{"patient_id": p["patient_id"], "label": p["demo_label"], "scenario_id": p["scenario_ids"][0],
-             "other_scenario_ids": p["scenario_ids"][1:]} for p in _personas_file()["personas"]]
+             "other_scenario_ids": p["scenario_ids"][1:]} for p in all_personas()]
 
 
 def agent_briefing(patient_id: str) -> dict:

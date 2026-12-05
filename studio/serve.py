@@ -302,6 +302,39 @@ def public_run(run):
     return public
 
 
+def patient_profiles():
+    """Study-recruitment patients for the Patients tab, plus the builder's options. Local operator view."""
+    from patient_simulator.registry import get_patient
+    from patient_simulator.study import all_personas
+    from patient_simulator import custom
+    from patient_simulator.scenarios import barrier_label
+    out = []
+    for per in all_personas():
+        pid = per["patient_id"]
+        try:
+            rec = get_patient(pid)
+        except Exception:  # noqa: BLE001 - persona without a profile: skip
+            continue
+        prof, conv = rec["profile"], rec.get("conversational") or {}
+        b = prof["behavior"]
+        out.append({
+            "patient_id": pid, "name": per["referral_note"]["name"], "age": prof["clinical"]["age_years"],
+            "label": per.get("demo_label", ""), "studio": pid.startswith("studio_"),
+            "condition": per["referral_note"]["condition"], "preferred_contact": per["referral_note"].get("preferred_contact"),
+            "traits": {"medical_trust": b.get("medical_trust"), "disclosure_propensity": b.get("disclosure_propensity"),
+                       "health_literacy_proxy": b.get("health_literacy_proxy"), "anxiety": b.get("anxiety"),
+                       "directness": conv.get("directness"), "patience": conv.get("patience")},
+            "hidden_concerns": [{"label": barrier_label(f), "text": f} for f in prof["knowledge"].get("private_facts", [])],
+            "questions": [q["question"] for q in per["question_agenda"]],
+            "misconception": (per.get("misconception") or {}).get("belief"),
+            "disposition": per.get("disposition"),
+            "communication_style": per.get("communication_style", ""),
+        })
+    return {"patients": out, "options": {"concerns": custom.CONCERNS, "questions": custom.QUESTIONS,
+                                         "misconceptions": {k: v["belief"] for k, v in custom.MISCONCEPTIONS.items()},
+                                         "traits": list(custom.TRAITS), "dispositions": list(custom.DISPOSITIONS)}}
+
+
 def saved_runs():
     runs = []
     for p in sorted(RESULTS.glob("*.json")) if RESULTS.exists() else []:
@@ -320,6 +353,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, fmt, *args):  # keep the console quiet apart from errors
         pass
+
+    def end_headers(self):
+        # Local dev server: never let the browser serve a stale studio.js or runs.js after an update.
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
 
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode()
@@ -342,15 +380,18 @@ class Handler(SimpleHTTPRequestHandler):
                     + ";\nwindow.VH_LOCAL = true;\n").encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/javascript")
-            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
         if self.path == "/api/catalog":
             return self._json(catalog())
+        if self.path == "/api/patients":
+            return self._json(patient_profiles())
         return super().do_GET()
 
     def do_POST(self):
+        if self.path in ("/api/patients", "/api/patients/delete"):
+            return self._patients_post()
         voice_control = self.path.startswith("/api/voice/")
         if self.path != "/api/run" and not voice_control:
             return self._json({"error": "not found"}, 404)
@@ -378,6 +419,30 @@ class Handler(SimpleHTTPRequestHandler):
             if type(exc).__name__ == "MissingCredentialsError":
                 return self._json({"error": str(exc)}, 400)
             return self._json({"error": f"Simulation failed ({type(exc).__name__})."}, 500)
+
+
+def _patients_post(self):
+    """Create (POST /api/patients {spec}) or delete (POST /api/patients/delete {patient_id}) a Studio patient."""
+    from patient_simulator import custom
+    try:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 20000:
+            return self._json({"error": "request too large"}, 413)
+        req = json.loads(self.rfile.read(n) or b"{}")
+        if self.path.endswith("/delete"):
+            pid = str(req.get("patient_id", ""))
+            if not pid.startswith("studio_"):
+                return self._json({"error": "only patients built in Studio can be deleted"}, 400)
+            return self._json({"deleted": custom.delete_patient(pid)})
+        rec = custom.save_patient(req.get("spec") or {})
+        return self._json({"patient_id": rec["profile"]["patient_id"]})
+    except custom.SpecError as e:
+        return self._json({"error": str(e)}, 400)
+    except Exception as e:  # noqa: BLE001 - report to the page
+        return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+
+
+Handler._patients_post = _patients_post
 
 
 def main():

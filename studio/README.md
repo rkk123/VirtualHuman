@@ -70,3 +70,17 @@ python -m patient_simulator.study briefing --patient patient_003
 ```
 
 The hosted reviewer experience is separate from the local simulator. Local simulation controls need the local Studio server.
+
+## Patients tab
+
+**Patients** (left nav, local Studio only) lists the study-recruitment patients with their traits, hidden concerns,
+misunderstanding, questions and how they tend to end the call. **+ New patient** builds a synthetic patient: name, age,
+years with diabetes, six personality sliders, hidden concerns (transport, costs, work schedule, caring for family),
+1–3 questions, an optional misunderstanding, how they end the call, best time to call and how they talk.
+
+- Saved to `data/studio/patients.json` (gitignored; override with `PATIENT_SIM_CUSTOM`), validated with the same
+  profile contract as every other patient (`patient_simulator/custom.py`).
+- Saved patients appear in compatible agents' **Run against virtual patients** lists for `study_recruitment`.
+  **Run an agent →** opens the Skilled enrollment agent with that patient selected.
+- Claude receives the public study briefing and referral note, plus the patient's spoken replies. Hidden concerns stay private until the patient discloses them.
+- Patients built in Studio can be deleted from their card; authored patients can't.
