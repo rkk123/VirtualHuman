@@ -261,6 +261,8 @@ def test_llm_mode_uses_output_and_sends_only_permitted_facts():
     assert rel not in sent and "not mine" not in sent          # withheld source never sent to the LLM
     assert "no reliable way" not in sent                        # undisclosed private fact never sent
     assert payload["selected_action"] == "provide_reading_unattributed"
+    # no unrelated knowledge is offered to the LLM to pad the reply with
+    assert not any("not sure how to arrange" in f.lower() for f in payload["permitted_facts"])
 
 
 @pytest.mark.parametrize("text,stop,reason", [
@@ -491,3 +493,10 @@ def test_patient_stays_consistent_after_disclosing_barrier():
             i = acts.index("disclose_concern")
             for r in res[i + 1:]:
                 assert "manage it" not in r["utterance"] and "should be okay" not in r["utterance"]
+
+
+def test_call_this_number_is_not_a_reading_request():
+    from patient_simulator.scenarios import scenario_signals
+    assert not scenario_signals("Yes, you can call this number anytime. Does that plan sound okay to you?")["asks_for_reading"]
+    assert scenario_signals("Okay. And the number again?")["asks_for_reading"]
+    assert scenario_signals("Do you have a blood sugar reading to share?")["asks_for_reading"]

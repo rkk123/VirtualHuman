@@ -52,7 +52,9 @@ def glucose_compatible(profile: dict) -> tuple[bool, str]:
 # ---------------------------------------------------------------------------
 # Agent-message signals for reading scenarios (MOCK keyword rules, tested).
 # ---------------------------------------------------------------------------
-_READING_TERM = r"\b(readings?|blood sugar|sugar|glucose|levels?|numbers?)\b"
+# "number" alone is too broad ("you can call this number"); it counts only in reading phrasing.
+_READING_TERM = (r"\b(readings?|blood sugar|sugar|glucose)\b|\b(the|your|that) number (again|was|is)\b|"
+                 r"\bwhat (was|is) the number\b|\bsugar levels?\b")
 # A reading REQUEST needs a reading term plus a question mark or a request phrase,
 # so "Thanks, I've noted that reading." is not a request.
 _REQUEST_FORM = (r"\?|\b(do you have|can you (share|tell|give|read)|could you (share|tell|give|read)|"

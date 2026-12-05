@@ -281,9 +281,9 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
                                       s.conversational, s.rng, s.used_phrases)
     utterance, mode, fallback = draft, "mock", None
     if s.config.generation_mode == "llm":
-        permitted = list(s.profile["knowledge"].get("known_facts", [])) + \
-            list(s.profile["knowledge"].get("uncertain_facts", [])) + \
-            [f.text for fid, f in s.facts.items() if fid in s.disclosed_fact_ids or fid in released_ids] + \
+        # Only what this reply needs: facts already said or released now (the draft carries the content).
+        # The full knowledge list is NOT sent, so the LLM cannot pad replies with other facts or worries.
+        permitted = [f.text for fid, f in s.facts.items() if fid in s.disclosed_fact_ids or fid in released_ids] + \
             [t for i, t in enumerate(s.profile["knowledge"].get("private_facts", []))
              if _private_fact_id(i) in s.disclosed_fact_ids or _private_fact_id(i) in released_ids]
         text, fallback = R.llm_realize(
