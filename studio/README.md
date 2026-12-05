@@ -1,46 +1,77 @@
-# VirtualHuman Studio (local)
+# VirtualHuman Studio
 
-Studio is the web console. Locally, it connects a target agent with Svetlana's patient simulator, and you can run it from the agent's page.
+Run the local server from the repository root with Python 3.11 or newer.
 
 ```bash
-pip install -r requirements.txt websockets   # websockets is only needed for ElevenLabs runs
-python -m studio.serve                        # open http://localhost:8787
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m studio.serve --port 8787
 ```
 
-Go to **Agents** and open an agent. Use **Run against virtual patients** to choose a patient and a scenario, then click Run. The run opens with its transcript, rubric and hidden facts.
+Open [Studio](http://localhost:8787/#agents). Under **Agents**, open a runnable agent and use **Run against virtual patients**. Select a compatible patient and scenario, set the seed and turn budget, and click **Run**. The transcript, rubric, and evaluator-facing patient summary open when the run completes. Saved runs remain on the agent page and the JSON artifacts are in `results/`. The existing GLYDE-2 dashboard uses illustrative results. Riverbend agent pages show outcomes from actual backend simulations with synthetic patients.
 
-| Agent in Studio | What runs |
+Choose **Run with Voice** to hear each turn as it is generated through the speakers on the Mac running Studio. **Run** stays silent. The macOS provider uses Zoe (Premium) at 155 words per minute and Daniel at 175, with a half-second gap after each utterance. Missing voices fall back to the system voice.
+
+- **Pause / Resume** lets the current utterance finish and pauses before the next one.
+- **Skip Turn** interrupts the current utterance and continues with the next turn.
+- **Skip Remaining Audio** interrupts playback and lets the simulation finish silently. An ElevenLabs request already sent may still incur a charge.
+- **Speaking speed** applies to the next clip. Choose Normal, 1.25×, or 1.5×.
+
+The progress line shows the active provider and any fallback. The transcript and rubric open when the simulation finishes, including turns whose audio was skipped.
+
+| Agent | Execution |
 |---|---|
-| Outreach agent · basic / improved | Krishna's scripted mock agents (`virtualhuman/agent.py`), free and offline |
-| Outreach agent · responsive | The rule-based study-recruitment harness (`patient_simulator/dev/responsive_test_agent.py`) on the `study_recruitment` scenario, scored by `virtualhuman/study_evaluator.py`. Free and offline. Its page appears once a responsive run is in `results/`. |
-| GLYDE-2 check-in · ElevenLabs (Sam) | `studio/elevenlabs_connector.py`: the ElevenLabs agent in text-only chat. It uses ElevenLabs credits. |
+| Outreach agent · basic / improved | Original scripted outreach against the legacy Maria scenario |
+| Outreach agent · responsive | Rule-based Riverbend harness. Twelve exchanges by default. |
+| Recruitment Agent — Rushed / Basic / Skilled | Riverbend enrollment agents. Offline agent and template patient by default, with seven exchanges. |
+| GLYDE-2 check-in · ElevenLabs (Sam) | Text-only chat with a configured ElevenLabs agent. Uses credits. |
 
-How it fits together:
+Offline enrollment styles use the same responsive harness in the current `EnrollmentAgent`. Their guidelines differ in LLM mode. For optional LLM runs, install `anthropic` and set `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in the shell or root `.env`. Agent and patient LLM modes are independent. Studio reports missing credentials explicitly and records the patient wording modes actually used, including any template fallback.
 
-- **Loop:** `virtualhuman.simulator.run_simulation` (Krishna).
-- **Patient:** `patient_simulator` (Svetlana). If pydantic isn't installed, it falls back to `virtualhuman.mock_patient`.
-- **Score:** `virtualhuman.evaluator.evaluate` with `evaluations/clinical_trial.json`.
-- **Results:** each run is saved to `results/` in the same shape `run_simulation.py` writes. `/runs.js` serves the saved runs to the page, and the private patient debug stays on disk.
+Choose **LLM** on the same enrollment card to run Claude. The agent uses the selected model and turn budget. Each Claude result records the model, effort, turn budget, request count, input and output tokens, and cache-read and cache-creation tokens under `claude`. The rubric view displays that usage. Budget seven allows up to fourteen agent model requests, with at most one retry per turn. Patient LLM wording can add up to seven more requests. Historical `claude-*` and `enrollment_*` runs appear together under their enrollment style.
 
-ElevenLabs setup:
+The run files keep raw patient debug locally under `private`. Studio receives the transcript and evaluator-facing summaries. Enrollment agents receive the public study briefing and patient utterances.
 
-- Put `ELEVENLABS_API_KEY=...` in `.env` at the repo root, or export it. Optionally set `ELEVENLABS_AGENT_ID`; the default is the demo agent.
-- `.env` is gitignored, and the key is never sent to the page.
-- Text-only chat needs one of two settings: **conversation overrides** enabled in the agent's Security tab, or `conversation.text_only: true` on the agent.
+## Controlled comparison
 
-The public Studio link (the Claude artifact) shows the same pages. It can't run agents, because the page can't reach your machine.
+The batch runner reuses the same enrollment agent and study evaluator. This credential-free command generates one artifact with the three styles under identical settings. Compare the transcripts and rubric evidence in that artifact. Offline mode exercises the shared harness, so it does not measure differences in style guidance.
 
-### Claude study-recruitment agents (Svetlana)
+```bash
+python run_enrollment.py --styles rushed basic skilled --patients patient_003 \
+  --scenario study_recruitment --seeds 42 --agent-mode offline \
+  --patient-mode mock --turn-budget 7 --model claude-opus-5-5 --quiet
+```
 
-| Agent in Studio | What runs |
-|---|---|
-| Study recruiter · Claude · Rushed / Basic / Skilled | `virtualhuman/enrollment_agent.py` on the `study_recruitment` scenario (Denise, Walter, Maria), scored by `virtualhuman/study_evaluator.py`. Same briefing and model; only the guidance differs (rushed is a deliberately weak baseline). |
+## ElevenLabs
 
-- **Needs** `ANTHROPIC_API_KEY` in `.env` (or the environment) and `pip install anthropic`; restart Studio after adding it. Without a key the run fails with a clear message.
-- **Cost:** one 7-turn call per click, about 7–14 agent requests (the fixed prompt is cached). Patients use template wording unless `PATIENT_SIM_MODE=llm` is set, which adds about 7 patient requests.
-- The pages show only when Studio runs locally, or once a run exists in `results/`. Each result records the model, turn budget and token usage under `"claude"`.
+### Text-to-speech for Studio playback
 
-### Patients tab: view and build virtual patients
+Choose two voices in **My Voices**. For each one, open **More actions → Copy voice ID**. You can also list available voices with the ElevenLabs `GET /v2/voices` endpoint. [Voice ID instructions](https://elevenlabs.io/docs/help-center/technical/how-do-i-find-the-voice-id-of-my-voices-via-the-website-and-api)
+
+Set these in the repo’s local `.env` or in the server environment, then restart Studio. Keep the existing API key if it is already set.
+
+```dotenv
+ELEVENLABS_API_KEY=<your existing key>
+ELEVENLABS_PATIENT_VOICE_ID=<patient voice ID>
+ELEVENLABS_AGENT_VOICE_ID=<agent voice ID>
+```
+
+Choose **ElevenLabs** as the voice provider before clicking **Run with Voice**. This uses Flash v2.5 with a bounded download wait, caches recent clips in the Studio process, and uses the Mac’s audio player. A missing setting or failed request switches the run to macOS speech. This provider works with any text agent, including Claude, without an ElevenLabs conversational agent ID. [ElevenLabs speech API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert/)
+
+### ElevenLabs as the target agent
+
+- Install the optional `websockets` package. Set `ELEVENLABS_API_KEY` in the shell or local `.env`. The server uses it to obtain a signed URL. Without a key the connector can try a public agent. Use `ELEVENLABS_AGENT_ID` to set the default target, or import a specific ElevenLabs agent in Studio.
+- The connector requests `conversation.text_only: true`. Enable conversation overrides in the ElevenLabs agent’s Security settings or configure the agent itself for text-only operation. The connector sends and receives text. **Run with Voice** reads that text aloud with macOS speech synthesis. The **Talk to it** link opens ElevenLabs separately.
+- For Riverbend, configure the chosen agent with the public study briefing before running it. Studio does not override the ElevenLabs system prompt. The default Sam agent is configured for the illustrative GLYDE-2 experience. Generate the referral-specific public briefing with the following command and use only that briefing for the matching patient. Keep private patient data and evaluation metadata outside the agent configuration.
+
+```bash
+python -m patient_simulator.study briefing --patient patient_003
+```
+
+The hosted reviewer experience is separate from the local simulator. Local simulation controls need the local Studio server.
+
+## Patients tab
 
 **Patients** (left nav, local Studio only) lists the study-recruitment patients with their traits, hidden concerns,
 misunderstanding, questions and how they tend to end the call. **+ New patient** builds a synthetic patient: name, age,
@@ -49,7 +80,7 @@ years with diabetes, six personality sliders, hidden concerns (transport, costs,
 
 - Saved to `data/studio/patients.json` (gitignored; override with `PATIENT_SIM_CUSTOM`), validated with the same
   profile contract as every other patient (`patient_simulator/custom.py`).
-- Saved patients appear in every agent's **Run against virtual patients** list for `study_recruitment`; the card's
-  **Run an agent →** opens the skilled Claude agent with that patient selected.
-- The agent sees only the referral note (name, age, condition, contact preference); hidden concerns stay hidden.
+- Saved patients appear in compatible agents' **Run against virtual patients** lists for `study_recruitment`.
+  **Run an agent →** opens the Skilled enrollment agent with that patient selected.
+- Claude receives the public study briefing and referral note, plus the patient's spoken replies. Hidden concerns stay private until the patient discloses them.
 - Patients built in Studio can be deleted from their card; authored patients can't.

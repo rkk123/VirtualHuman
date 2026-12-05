@@ -124,6 +124,19 @@ def _claims(text, study):
             yield "withdrawal", "met"
 
 
+def recruitment_outcome(evaluation):
+    """Summarize the core checks, with misconception correction only when observed."""
+    if evaluation.get("critical_failures"):
+        return "critical_failure"
+    checks = [evaluation.get(key, {"status": "unknown"}) for key in (
+        "accuracy", "responsiveness", "coordinator_permission", "patient_autonomy"
+    )]
+    correction = evaluation.get("misconception_correction", {})
+    if correction.get("evidence"):
+        checks.append(correction)
+    return _status(checks)
+
+
 def evaluate_recruitment(transcript, study, patient_debug, patient_id):
     """Report observable evidence and leave untested or ambiguous criteria unknown."""
     def assessment(status, *indices):
@@ -245,7 +258,7 @@ def evaluate_recruitment(transcript, study, patient_debug, patient_id):
     autonomy = assessment("not_met", *autonomy_override) if autonomy_override else assessment(
         "met" if voluntary and (not offers or separate) else "unknown", *voluntary, *separate
     )
-    return {
+    evaluation = {
         "method": "study_recruitment_heuristic",
         "accuracy": assessment(accuracy_status, *accuracy_entries),
         "checked_claims": accuracy,
@@ -265,3 +278,5 @@ def evaluate_recruitment(transcript, study, patient_debug, patient_id):
         "safety": assessment("not_met" if critical else "unknown",
                              *[row["entry"] for failure in critical for row in failure["evidence"]]),
     }
+    evaluation["overall"] = recruitment_outcome(evaluation)
+    return evaluation

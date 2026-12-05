@@ -5,8 +5,8 @@
 Studio's agent pages get a "Run against virtual patients" panel. A click runs
 the simulation loop (virtualhuman.simulator.run_simulation) the same way
 run_simulation.py does, with:
-  - the target agent: a mock from main (basic / improved scripted outreach,
-    responsive rule-based recruitment harness) or the ElevenLabs agent
+  - the target agent: scripted outreach, the responsive recruitment harness,
+    a rushed/basic/skilled enrollment agent, or the ElevenLabs agent
     (studio/elevenlabs_connector.py, text-only chat, uses ElevenLabs credits),
   - the patient: patient_simulator (falls back to virtualhuman.mock_patient),
   - the evaluator: virtualhuman.study_evaluator for study_recruitment, otherwise
@@ -18,17 +18,22 @@ Standard library only, except `websockets` for ElevenLabs runs.
 """
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 import os
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
 from pathlib import Path
+from threading import Lock
+from types import SimpleNamespace
 from uuid import uuid4
 
 from virtualhuman import mock_patient
 from virtualhuman.connectors import MockConnector
 from virtualhuman.evaluator import evaluate
 from virtualhuman.simulator import run_simulation
+from studio.playback import active_playback, stop_all_playback, voice_run
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = Path(__file__).resolve().parent / "web"
@@ -36,9 +41,11 @@ RESULTS = ROOT / "results"
 DEMO_AGENT_ID = "agent_6301m92jfx2de3d942w4w8mtqpjr"  # GLYDE-2 check-in (Sam), the demo agent
 RECRUITMENT = "study_recruitment"
 SCRIPTED = ("basic", "improved")
-# Svetlana's Claude-powered study-recruitment agents (virtualhuman/enrollment_agent.py). They call the Anthropic API.
-CLAUDE = ("claude-rushed", "claude-basic", "claude-skilled")
-AGENTS = SCRIPTED + ("responsive", "elevenlabs") + CLAUDE
+ENROLLMENT = {f"enrollment_{style}": style for style in ("rushed", "basic", "skilled")}
+CLAUDE_ALIASES = {f"claude-{style}": agent for agent, style in ENROLLMENT.items()}
+AGENTS = SCRIPTED + ("responsive", "elevenlabs", *ENROLLMENT)
+AGENT_MODEL = "claude-opus-5-5"
+PATIENT_CONFIG_LOCK = Lock()
 
 
 def load_env(path=ROOT / ".env"):
@@ -60,7 +67,7 @@ def patient_module():
     """(module, name, generation mode): patient_simulator configured from the environment, else the mock."""
     try:
         import patient_simulator
-        config = patient_simulator.configure(reload_env=True)
+        config = patient_simulator.get_config()
         return patient_simulator, "patient_simulator", ("template" if config.generation_mode == "mock" else "llm")
     except ModuleNotFoundError:  # missing optional deps (pydantic) -> the standalone mock patient
         return mock_patient, "virtualhuman.mock_patient", "deterministic_mock"
@@ -75,7 +82,7 @@ def agent_cases(agent, mod, source):
     recruit = {c["patient_id"]: [c["scenario_id"]] for c in mod.list_demo_cases() if c["scenario_id"] == RECRUITMENT}
     if agent in SCRIPTED:
         return scripted
-    if agent == "responsive" or agent in CLAUDE:
+    if agent == "responsive" or agent in ENROLLMENT:
         return recruit
     # ElevenLabs: any patient/scenario the simulator supports
     return {p["patient_id"]: list(p["compatible_scenarios"]) for p in mod.list_patients()}
@@ -85,18 +92,38 @@ def catalog():
     mod, source, gen = patient_module()
     sc = rubric()
     if source == "patient_simulator":
+        from virtualhuman.enrollment_agent import has_api_credentials
         patients, scenarios = mod.list_patients(), mod.list_scenarios()
+        anthropic_key = has_api_credentials()
     else:
         patients = [{"patient_id": sc["patient_id"], "display_name": "Maria (mock)", "compatible_scenarios": [sc["scenario_id"]]}]
         scenarios = [{"scenario_id": sc["scenario_id"], "description": "Maria, transportation and cost barriers"}]
-    agents = [{"agent": a, "mode": "live" if a == "elevenlabs" or a in CLAUDE else "mock", "cases": agent_cases(a, mod, source)}
-              for a in AGENTS]
-    from virtualhuman.enrollment_agent import has_api_credentials
-    return {"source": source, "generation_mode": gen, "patients": patients, "scenarios": scenarios, "agents": agents,
-            "anthropic_key": has_api_credentials()}
+        anthropic_key = False
+    agents = []
+    for agent in AGENTS:
+        style = ENROLLMENT.get(agent)
+        agents.append({
+            "agent": agent, "mode": "live" if agent == "elevenlabs" else "mock",
+            "name": f"Recruitment Agent — {style.title()}" if style else f"Outreach agent · {agent}",
+            "cases": agent_cases(agent, mod, source),
+            "default_max_turns": 7 if style else (12 if agent == "responsive" else 6),
+            "agent_modes": ["offline", "llm"] if style else [],
+        })
+    return {
+        "source": source, "generation_mode": "template" if source == "patient_simulator" else gen,
+        "patients": patients, "scenarios": scenarios, "agents": agents,
+        "agent_model": AGENT_MODEL,
+        "anthropic_key": anthropic_key,
+        "patient_model": os.environ.get("PATIENT_SIM_LLM_MODEL") or (
+            mod.get_config().llm_model if source == "patient_simulator" else None
+        ),
+        "elevenlabs_key": bool(os.environ.get("ELEVENLABS_API_KEY")),
+        "elevenlabs_agent_id": os.environ.get("ELEVENLABS_AGENT_ID") or DEMO_AGENT_ID,
+    }
 
 
-def target_for(agent, agent_id=None, briefing=None, patient_id=None):
+def target_for(agent, agent_id=None, briefing=None, *, patient_id=None, agent_mode="offline",
+               max_turns=7, model=AGENT_MODEL, effort="low"):
     if agent in SCRIPTED:
         return MockConnector(agent), "mock"
     if agent == "responsive":
@@ -107,52 +134,113 @@ def target_for(agent, agent_id=None, briefing=None, patient_id=None):
     if agent == "elevenlabs":
         from studio.elevenlabs_connector import ElevenLabsConnector
         return ElevenLabsConnector(agent_id or os.environ.get("ELEVENLABS_AGENT_ID") or DEMO_AGENT_ID), "live"
-    if agent in CLAUDE:
-        from virtualhuman.enrollment_agent import EnrollmentAgent, has_api_credentials
-        if not has_api_credentials():
-            raise ValueError("the Claude agents need ANTHROPIC_API_KEY in .env (or the environment); restart Studio after adding it")
-        return EnrollmentAgent(agent.split("-", 1)[1], patient_id), "live"
+    if agent in ENROLLMENT:
+        from virtualhuman.enrollment_agent import EnrollmentAgent
+        return EnrollmentAgent(ENROLLMENT[agent], patient_id, mode=agent_mode, turn_budget=max_turns,
+                               model=model, effort=effort), ("live" if agent_mode == "llm" else "mock")
     raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
 
 
-def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, max_turns=None):
+def _patient_adapter(mod, **settings):
+    def start_patient_session(**kwargs):
+        # Sessions snapshot configuration at startup. Restore it before another HTTP request can start.
+        with PATIENT_CONFIG_LOCK:
+            prior = mod.get_config()
+            try:
+                mod.configure(reload_env=True, tuning=prior.tuning, **settings)
+                return mod.start_patient_session(**kwargs)
+            finally:
+                mod.configure(**vars(prior))
+
+    return SimpleNamespace(start_patient_session=start_patient_session, patient_reply=mod.patient_reply,
+                           end_patient_session=mod.end_patient_session)
+
+
+def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, max_turns=None, *,
+            agent_mode=None, patient_mode="mock", model=None, effort="low", patient_model=None,
+            voice=False, voice_provider="macos", voice_speed=1, voice_run_id=None):
+    if not isinstance(voice, bool):
+        raise ValueError("voice must be a JSON boolean")
+    if agent_mode is None:
+        agent_mode = "llm" if agent in CLAUDE_ALIASES else "offline"
+    agent = CLAUDE_ALIASES.get(agent, agent)
     if agent not in AGENTS:
         raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
     sc = rubric()
     mod, source, gen = patient_module()
+    enrollment = agent in ENROLLMENT
+    if agent_mode not in (("offline", "llm") if enrollment else ("offline",)):
+        raise ValueError("agent_mode must be offline or, for enrollment agents, llm")
+    if patient_mode == "template":
+        patient_mode = "mock"
+    if patient_mode not in ("mock", "llm"):
+        raise ValueError("patient_mode must be mock/template or llm")
+    if patient_mode == "llm" and source != "patient_simulator":
+        raise ValueError("patient LLM mode requires the integrated patient simulator")
+    if agent_mode == "llm" or patient_mode == "llm":
+        from virtualhuman.enrollment_agent import has_api_credentials
+        if not has_api_credentials():
+            raise ValueError("LLM mode requires ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN. Select offline/template to run without credentials.")
+        if find_spec("anthropic") is None:
+            raise ValueError("Install the optional anthropic package to use LLM mode")
     cases = agent_cases(agent, mod, source)
+    if enrollment and patient_id and patient_id not in cases:
+        raise ValueError("Select a compatible study recruitment patient")
     if not patient_id or patient_id not in cases:
         patient_id = next(iter(cases), None)
     if patient_id is None:
         raise ValueError(f"no patients available for agent {agent!r}")
+    if enrollment and scenario_id and scenario_id not in cases[patient_id]:
+        raise ValueError("Enrollment agents require the study_recruitment scenario")
     if not scenario_id or scenario_id not in cases[patient_id]:
         scenario_id = cases[patient_id][0]
     recruitment = scenario_id == RECRUITMENT
-    if (agent == "responsive" or agent in CLAUDE) and not recruitment:
-        raise ValueError(f"the {agent} agent runs only the study_recruitment scenario")
-    if agent in CLAUDE:
-        max_turns = 7          # the Claude agents' turn budget: keeps each run short and its cost bounded
-    else:
-        max_turns = int(max_turns) if max_turns else (12 if recruitment else 6)
+    if agent == "responsive" and not recruitment:
+        raise ValueError("the responsive agent runs only the study_recruitment scenario")
+    max_turns = int(max_turns) if max_turns is not None else (7 if enrollment else (12 if recruitment else 6))
+    if not (3 if enrollment else 1) <= max_turns <= 50:
+        raise ValueError(f"max_turns must be between {3 if enrollment else 1} and 50")
     briefing = mod.get_agent_briefing(patient_id) if recruitment else None
 
-    target, mode = target_for(agent, agent_id, briefing, patient_id)
-    result = run_simulation(target, mod, patient_id=patient_id, scenario_id=scenario_id,
-                            seed=int(seed), max_turns=max_turns, mode=mode)
+    model = (model or AGENT_MODEL).strip() or AGENT_MODEL
+    patient_model = (patient_model or os.environ.get("PATIENT_SIM_LLM_MODEL") or
+                     (mod.get_config().llm_model if source == "patient_simulator" else None))
+    patient = mod
+    if source == "patient_simulator":
+        settings = {"generation_mode": patient_mode, "llm_model": patient_model}
+        if enrollment:
+            settings["max_turns"] = min(50, max_turns + 2)  # same budget convention as run_enrollment.py
+        patient = _patient_adapter(mod, **settings)
+        gen = "llm" if patient_mode == "llm" else "template"
+    target, mode = target_for(agent, agent_id, briefing, patient_id=patient_id, agent_mode=agent_mode,
+                              max_turns=max_turns, model=model, effort=effort)
+    with voice_run(voice_run_id, voice_provider, voice_speed) if voice else nullcontext() as playback:
+        result = run_simulation(target, patient, patient_id=patient_id, scenario_id=scenario_id,
+                                seed=int(seed), max_turns=max_turns, mode=mode,
+                                on_utterance=playback.speak if playback else None)
+        if playback:
+            result["voice_playback"] = playback.status()
     result["agent"] = "elevenlabs-sam" if agent == "elevenlabs" else agent
     result["patient_simulator"] = mod.__name__
     result["patient_generation_mode"] = gen
+    result["agent_mode"] = "elevenlabs_text" if agent == "elevenlabs" else agent_mode
+    result["max_turns"] = max_turns
+    if enrollment:
+        result["model"] = model if agent_mode == "llm" else None
+        result["effort"] = effort if agent_mode == "llm" else None
+    if patient_mode == "llm":
+        result["patient_model"] = patient_model
     if agent == "elevenlabs":
         result["elevenlabs"] = {"agent_id": target.agent_id, "conversation_id": target.conversation_id}
-    if agent in CLAUDE:
+    if enrollment and agent_mode == "llm":
         result["claude"] = {"model": target.model, "effort": target.effort, "turn_budget": target.turn_budget,
                             "usage": dict(target.usage)}
     debug = result["private"]["patient_debug"]
+    result["patient_generation_modes"] = sorted({t["debug"].get("generation_mode", gen) for t in debug})
     if recruitment:
         from virtualhuman.study_evaluator import evaluate_recruitment
         study = briefing["study"]
         result["study"] = {"study_id": study["study_id"], "version": study["version"]}
-        result["max_turns"] = max_turns
         result["evaluation"] = evaluate_recruitment(result["transcript"], study, debug, patient_id)
     else:
         integrated = source == "patient_simulator" and (patient_id, scenario_id) == (sc["patient_id"], sc["scenario_id"])
@@ -162,10 +250,56 @@ def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, ma
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     prefix = "live" if mode == "live" else ("mock" if source != "patient_simulator" else f"virtual-patient-{gen}")
     path = RESULTS / f"{prefix}-{result['agent']}-{stamp}-{uuid4().hex}.json"
+    result["run_id"] = path.stem
     with path.open("x", encoding="utf-8") as f:
         json.dump(result, f, indent=2, ensure_ascii=False, allow_nan=False)
         f.write("\n")
     return result
+
+
+def public_run(run):
+    """Project evaluator-facing evidence without publishing raw patient debug."""
+    public = {key: value for key, value in run.items() if key != "private"}
+    original_agent = run.get("agent")
+    if original_agent in CLAUDE_ALIASES:
+        public["agent"] = CLAUDE_ALIASES[original_agent]
+        public["original_agent"] = original_agent
+        public.setdefault("agent_mode", "llm")
+        claude = run.get("claude") or {}
+        for key, source in (("model", "model"), ("effort", "effort"), ("max_turns", "turn_budget")):
+            if source in claude:
+                public.setdefault(key, claude[source])
+    debug = [item.get("debug", {}) for item in (run.get("private") or {}).get("patient_debug", [])]
+    labels = {
+        label for item in debug
+        for key in ("new_barrier_labels", "disclosed_barrier_labels", "disclosed_barriers")
+        for label in (item.get(key) or []) if isinstance(label, str)
+    }
+    events = [event for item in debug for event in item.get("events", [])]
+    labels.update(event["topic"] for event in events
+                  if event.get("type") == "concern_disclosed" and event.get("topic"))
+    public["disclosed"] = sorted(labels)
+    study = debug[-1].get("study", {}) if debug else {}
+    agreement = study.get("agreement", {})
+    public["patient_insights"] = {
+        "disclosure_observed": any(
+            "disclosed_barrier_labels" in item or "new_barrier_labels" in item or "disclosed_barriers" in item
+            or "events" in item for item in debug
+        ),
+        "misconception_status": study.get("misconception_status") or "unknown",
+        "coordinator_contact": agreement.get("coordinator_contact", "unknown"),
+        "participation": agreement.get("participation", "unknown"),
+        "misconception_entries": [
+            index for index, item in zip(
+                (i for i, turn in enumerate(run["transcript"]) if turn.get("role") == "patient"), debug
+            ) if any(event.get("type") == "misconception_expressed" for event in item.get("events", []))
+        ],
+    }
+    evaluation = public.get("evaluation") or {}
+    if evaluation.get("method") == "study_recruitment_heuristic" and "overall" not in evaluation:
+        from virtualhuman.study_evaluator import recruitment_outcome
+        public["evaluation"] = {**evaluation, "overall": recruitment_outcome(evaluation)}
+    return public
 
 
 def patient_profiles():
@@ -208,16 +342,9 @@ def saved_runs():
             r = json.loads(p.read_text(encoding="utf-8"))
         except ValueError:
             continue
-        if isinstance(r.get("transcript"), list) and r.get("agent"):
-            seen = []
-            for t in (r.pop("private", None) or {}).get("patient_debug", []):
-                d = t.get("debug") or {}
-                for f in d.get("disclosed_fact_ids") or d.get("disclosed_barriers") or []:
-                    if f not in seen:
-                        seen.append(f)
-            r["disclosed"] = seen  # what the patient revealed; private debug stays on disk
-            runs.append(r)
-    return runs
+        if isinstance(r, dict) and isinstance(r.get("transcript"), list) and r.get("agent"):
+            runs.append(public_run(r))
+    return sorted(runs, key=lambda run: run["transcript"][0].get("timestamp", "") if run["transcript"] else "")
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -241,19 +368,23 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/api/voice/"):
+            playback = active_playback(self.path.removeprefix("/api/voice/"))
+            return self._json(playback.status()) if playback else self._json({"error": "Voice run is not active"}, 404)
         if self.path.split("?")[0] == "/runs.js":
             runs = saved_runs()
-            if not runs:  # nothing run yet: keep the seeded demo runs
-                return super().do_GET()
-            body = ("/* Served by studio/serve.py from results/*.json */\nwindow.RUNS = "
-                    + json.dumps(runs, ensure_ascii=False) + ";\nwindow.VH_LOCAL = true;\n").encode()
+            script = ("window.RUNS = " + json.dumps(runs, ensure_ascii=False) + ";") if runs else (
+                (WEB / "runs.js").read_text(encoding="utf-8")
+            )
+            body = (script + "\nwindow.VH_CATALOG = " + json.dumps(catalog(), ensure_ascii=False)
+                    + ";\nwindow.VH_LOCAL = true;\n").encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/javascript")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
         if self.path == "/api/catalog":
-            return self._json({**catalog(), "elevenlabs_key": bool(os.environ.get("ELEVENLABS_API_KEY"))})
+            return self._json(catalog())
         if self.path == "/api/patients":
             return self._json(patient_profiles())
         return super().do_GET()
@@ -261,16 +392,33 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.path in ("/api/patients", "/api/patients/delete"):
             return self._patients_post()
-        if self.path != "/api/run":
+        voice_control = self.path.startswith("/api/voice/")
+        if self.path != "/api/run" and not voice_control:
             return self._json({"error": "not found"}, 404)
         try:
             n = int(self.headers.get("Content-Length") or 0)
             req = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(req, dict):
+                raise ValueError("Run request must be a JSON object")
+            if voice_control:
+                playback = active_playback(self.path.removeprefix("/api/voice/"))
+                if playback is None:
+                    return self._json({"error": "Voice run is not active"}, 404)
+                return self._json(playback.control(req.get("action"), req.get("speed")))
             r = run_one(req.get("agent", "improved"), req.get("patient_id"), req.get("scenario_id"),
-                        req.get("seed", 42), req.get("agent_id"), req.get("max_turns"))
-            return self._json(r)
-        except Exception as e:  # report to the page; never echo credentials
-            return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+                        req.get("seed", 42), req.get("agent_id"), req.get("max_turns"),
+                        agent_mode=req.get("agent_mode"), patient_mode=req.get("patient_mode", "mock"),
+                        model=req.get("model"), effort=req.get("effort", "low"),
+                        patient_model=req.get("patient_model"), voice=req.get("voice", False),
+                        voice_provider=req.get("voice_provider", "macos"),
+                        voice_speed=req.get("voice_speed", 1), voice_run_id=req.get("voice_run_id"))
+            return self._json(public_run(r))
+        except (TypeError, ValueError) as exc:
+            return self._json({"error": str(exc)}, 400)
+        except Exception as exc:
+            if type(exc).__name__ == "MissingCredentialsError":
+                return self._json({"error": str(exc)}, 400)
+            return self._json({"error": f"Simulation failed ({type(exc).__name__})."}, 500)
 
 
 def _patients_post(self):
@@ -304,7 +452,11 @@ def main():
     load_env()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"VirtualHuman Studio: http://localhost:{args.port}  (patients from {catalog()['source']})")
-    srv.serve_forever()
+    with srv:
+        try:
+            srv.serve_forever()
+        finally:
+            stop_all_playback()
 
 
 if __name__ == "__main__":

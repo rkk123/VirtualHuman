@@ -61,7 +61,8 @@ def test_delete_and_ids_increment():
     assert a not in {p["patient_id"] for p in ps.list_patients()}
 
 
-def test_studio_endpoints_list_create_delete():
+def test_studio_endpoints_list_create_run_delete(monkeypatch, tmp_path):
+    monkeypatch.setattr(serve, "RESULTS", tmp_path / "results")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_port}"
@@ -70,7 +71,7 @@ def test_studio_endpoints_list_create_delete():
         req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req) as r:
+            with urllib.request.urlopen(req, timeout=5) as r:
                 return r.status, json.loads(r.read())
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read())
@@ -83,10 +84,16 @@ def test_studio_endpoints_list_create_delete():
         assert code == 200 and r["patient_id"].startswith("studio_rosa_")
         with urllib.request.urlopen(base + "/api/catalog") as resp:
             cat = json.loads(resp.read())
-        skilled = next(a for a in cat["agents"] if a["agent"] == "claude-skilled")
+        skilled = next(a for a in cat["agents"] if a["agent"] == "enrollment_skilled")
         assert r["patient_id"] in skilled["cases"]                         # runnable from the agent page
+        status, run = post("/api/run", {"agent": skilled["agent"], "patient_id": r["patient_id"],
+                                       "scenario_id": "study_recruitment", "max_turns": 3})
+        assert status == 200 and run["patient_id"] == r["patient_id"]
+        assert run["agent_mode"] == "offline" and run["evaluation"]["method"] == "study_recruitment_heuristic"
+        assert "private" not in run and run["transcript"][-1]["role"] == "patient"
         assert post("/api/patients", {"spec": {**SPEC, "age": 20}})[0] == 400
         assert post("/api/patients/delete", {"patient_id": "patient_003"})[0] == 400   # authored: not deletable
         assert post("/api/patients/delete", {"patient_id": r["patient_id"]}) == (200, {"deleted": True})
     finally:
         srv.shutdown()
+        srv.server_close()
