@@ -156,6 +156,68 @@
           "private_fact_index": 1
         }
       ]
+    },
+    {
+      "patient_id": "patient_001",
+      "version": "backstory-v1",
+      "source": "authored",
+      "generator": "hand-authored for the study-recruitment demo",
+      "fiction_notice": "Fictional life context written for simulation. Not derived from survey responses or any real person; does not change clinical facts.",
+      "summary": "Denise is 58 and retired two years ago after a long career as a public librarian. She lives with her partner, Alex, in a townhouse near the river path, and their elderly beagle, Pepper, sets the rhythm of her day with a walk every morning and evening. She volunteers two afternoons a week at a community garden, where she is the person who keeps the seed inventory and the sign-up sheets in order. Denise has had type 2 diabetes for about six years and manages it steadily: she keeps a simple log, takes her metformin with breakfast, and likes to understand the reason behind any advice. She ticked the 'interested in research' box at her last check-up because a friend took part in a study and found it worthwhile. She is friendly and organised on the phone, asks clear questions, and likes to know exactly what she is agreeing to before she says yes. She is not worried about much right now; she wants to stay active, keep her numbers steady, and fit anything new around the garden and her weekly book club. She values her time and appreciates callers who are concise and specific.",
+      "living_situation": "Lives with her partner Alex and their dog Pepper in a townhouse.",
+      "household": [
+        {
+          "relation": "partner",
+          "name": "Alex",
+          "lives_with_patient": true,
+          "checks_blood_sugar": false,
+          "notes": "Works from home three days a week."
+        }
+      ],
+      "routine": "Morning and evening dog walks, community garden on Tuesday and Thursday afternoons, book club on Wednesdays.",
+      "responsibilities": "Runs the household calendar; keeps the garden's seed inventory.",
+      "health_management": "Keeps a simple log, takes her medicine with breakfast, likes to understand why advice is given.",
+      "healthcare_experiences": "Good experiences overall; a friend's positive study experience made her curious about research.",
+      "communication_style": "Friendly, organised, concise; asks clear questions and wants specifics before agreeing.",
+      "example_utterances": [
+        "Okay, that makes sense.",
+        "What would that look like week to week?",
+        "Let me just write that down."
+      ],
+      "priorities": "Staying active, keeping her numbers steady, fitting new commitments around her routine.",
+      "interests": "Gardening, walking the dog, her book club, mystery novels.",
+      "private_details": []
+    },
+    {
+      "patient_id": "patient_002",
+      "version": "backstory-v1",
+      "source": "authored",
+      "generator": "hand-authored for the study-recruitment demo",
+      "fiction_notice": "Fictional life context written for simulation. Not derived from survey responses or any real person; does not change clinical facts.",
+      "summary": "Walter is 69 and retired after thirty years as a letter carrier, which he says is why he still knows every dog on his old route. He lives with his wife, June, in the house they bought when their kids were small, and he spends most mornings at the lake with a fishing pole and a thermos of coffee. He has had type 2 diabetes for about ten years and high blood pressure for longer, and he takes his pills the way June lays them out on the kitchen counter. When the study letter arrived he read it quickly at the mailbox, got excited, and told his neighbour Gus that he had 'got into' a new diabetes program. He mailed the reply card the same afternoon. Walter is warm, chatty and trusting, likes a good story, and tends to fill in gaps with what he hopes is true. He is not a fan of paperwork and would rather someone just tell him plainly what to do. He respects his doctor and the clinic staff and generally goes along with what they suggest. His main wish is to feel more energetic for his grandchildren's visits and to keep doing his mornings at the lake.",
+      "living_situation": "Lives with his wife June in their long-time family home.",
+      "household": [
+        {
+          "relation": "wife",
+          "name": "June",
+          "lives_with_patient": true,
+          "checks_blood_sugar": false,
+          "notes": "Keeps the family calendar and lays out his pills each morning."
+        }
+      ],
+      "routine": "Mornings at the lake fishing, lunch at home with June, a nap, then the evening news.",
+      "responsibilities": "Yard work and small repairs; drives June to her choir practice on Thursdays.",
+      "health_management": "Takes his pills as June lays them out; doesn't track much himself.",
+      "healthcare_experiences": "Trusts his doctor and the clinic staff; has never taken part in research.",
+      "communication_style": "Warm, chatty, trusting; fills in gaps with what he hopes is true; dislikes paperwork.",
+      "example_utterances": [
+        "Well, that's good news, isn't it?",
+        "Just tell me what I need to do.",
+        "June keeps track of all that."
+      ],
+      "priorities": "Feeling more energetic for the grandkids, keeping his mornings at the lake.",
+      "interests": "Fishing, the local baseball team, swapping stories with his neighbour Gus.",
+      "private_details": []
     }
   ]
 }
