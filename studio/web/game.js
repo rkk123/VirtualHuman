@@ -1,4 +1,4 @@
-/* Second Look: the reviewer game. Built for a working nurse on a break: large type, no timer, levels on a map,
+/* Redline: the reviewer game. Built for a working nurse on a break: large type, no timer, levels on a map,
    Tinder-style card stack (right = safe, left = unsafe, then tap the risky line). Reviews sync to players/<id>. */
 {
 const { $, esc, ls, uid, today } = App, A = App;
@@ -25,27 +25,38 @@ G.show = (c) => { code = c || ''; st = A.allStudies().find((s) => s.code === cod
 const pendQ = () => (A.questions || []).filter((q) => !((P.polls || {})._ || {})[q.id]).sort((x, y) => y.ts - x.ts).slice(0, 3);
 const after = () => { bar(); const q = pendQ(); if (q.length) return poll(q[0], after, '_', q); return st ? intro() : P.tut ? map() : tutorial(); };
 G.home = () => { if (round && round.on) round.on = false; code = ''; st = null; if (location.hash !== '#play') history.replaceState(null, '', '#play'); P && P.done ? (P.tut ? map() : tutorial()) : onboard(); bar(); };
-function bar() { const b = $('#gbar'); if (!b) return; b.innerHTML = `<a href="#play" class="gb" id="gbh"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><defs><linearGradient id="lg1" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7b5cff"/><stop offset="1" stop-color="#3d7bff"/></linearGradient></defs><rect x="2" y="12" width="5" height="10" rx="1.6" fill="url(#lg1)" opacity=".55"/><rect x="9.5" y="7" width="5" height="15" rx="1.6" fill="url(#lg1)" opacity=".8"/><rect x="17" y="2" width="5" height="20" rx="1.6" fill="url(#lg1)"/></svg>Second Look</a><nav>${[['gbn', '🏠', 'Home'], ['gbc', '👥', 'Community'], ['gbr', '💸', 'Rewards'], ['gbp', '👤', 'Profile']].filter((x, i) => i === 0 || (P && P.done)).map(([id, ic, l]) => `<a href="#" id="${id}" class="${G.tab === id ? 'on' : ''}"><i>${ic}</i><span>${l}</span></a>`).join('')}</nav><span class="sp"></span>${P && P.done ? `<span class="chip">🔥 ${streak()}</span><span class="chip gold num">${P.xp} XP</span>` : ''}`;
-  const go = (id, fn) => { const el = $('#' + id); if (el) el.onclick = (e) => { e.preventDefault(); if (round) round.on = false; G.tab = id; fn(); bar(); }; };
-  $('#gbh').onclick = (e) => { e.preventDefault(); G.tab = 'gbn'; G.home(); }; go('gbn', G.home); go('gbc', community); go('gbr', rewards); go('gbp', () => { P.done = false; P.step = 0; save(); onboard(); }); }
+const RLLOGO = (n, white) => `<svg viewBox="0 0 48 48" width="${n}" height="${n}" aria-hidden="true"><defs><linearGradient id="rlg${n}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B5CFF"/><stop offset=".38" stop-color="#C13CFF"/><stop offset=".7" stop-color="#FF4F8B"/><stop offset="1" stop-color="#FF9F45"/></linearGradient></defs><path d="M8 4h32a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H19l-10 8v-8H8a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6z" fill="${white ? '#fff' : `url(#rlg${n})`}"/><rect x="11" y="18.5" width="26" height="4" rx="1" fill="${white ? '#15121F' : '#fff'}"/><path d="M11 28h26" stroke="${white ? '#FF4F8B' : '#fff'}" stroke-width="2.6"/></svg>`;
+const ICO = { gbn: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', gbc: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.2 3.2 0 010 7M18 14c2 .8 3 3 3 6"/>', gbr: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>', gbp: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>' };
+function bar() { const b = $('#gbar'); if (!b) return; b.innerHTML = `<a href="#play" class="gb" id="gbh">${RLLOGO(24)}Redline</a><nav>${[['gbn', 'Home'], ['gbc', 'Community'], ['gbr', 'Rewards'], ['gbp', 'Profile']].filter((x, i) => i === 0 || (P && P.done)).map(([id, l]) => `<a href="#" id="${id}" class="${(G.tab || 'gbn') === id ? 'on' : ''}"><i><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICO[id]}</svg></i><span>${l}</span></a>`).join('')}</nav><span class="sp"></span>${P && P.done ? `<span class="rl2-xp num">${P.xp} XP</span>` : ''}`;
+  const go = (id, fn) => { const el = $('#' + id); if (el) el.onclick = (e) => { e.preventDefault(); if (round) round.on = false; G.tab = id; fn(); bar(); scrollTo(0, 0); }; };
+  $('#gbh').onclick = (e) => { e.preventDefault(); G.tab = 'gbn'; G.home(); }; go('gbn', G.home); go('gbc', community); go('gbr', rewards); go('gbp', profile); }
 // ---------- community: who is playing, track records ----------
 const RATE = 0.25, PAYOUT = 20; // illustrative pilot reward per real answer (USD)
 function trackRecord(resp) { const g = resp.filter((x) => Engine.GOLDMAP.has(x.unit)); if (!g.length) return null; return g.filter((x) => { const G0 = Engine.GOLDMAP.get(x.unit); return !!G0.gold === (x.flag === 1); }).length / g.length; }
 function community() {
-  const ago = (t) => { const m = Math.max(1, Math.round((Date.now() - t) / 6e4)); return m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
-  const real = A.players.filter((p) => typeof p.nick === 'string' && (p.responses || []).length).map((p) => ({ nick: p.nick, role: p.role === 'MD' ? 'Doctor' : p.role || 'Reviewer', n: p.responses.length, acc: trackRecord(p.responses), t: +p.updated || 0, sim: false }));
+  const ago = (t) => { const m = Math.max(1, Math.round((Date.now() - t) / 6e4)); return m < 60 ? m + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; };
+  const real = A.players.filter((p) => typeof p.nick === 'string' && (p.responses || []).length).map((p) => ({ nick: p.nick, role: p.role === 'MD' ? 'Doctor' : p.role || 'Reviewer', n: p.responses.length, acc: trackRecord(p.responses), t: +p.updated || 0, sim: false, me: p.id === A.me.id }));
   const bots = A.sim.players.slice(0, 8).map((p, i) => ({ nick: p.nick, role: i % 3 ? 'Nurse' : 'Doctor', n: Math.round(p.xp / 40) + 8, acc: 0.7 + ((i * 37) % 25) / 100, t: Date.now() - (i + 1) * 47 * 6e4, sim: true }));
-  const feed = real.concat(bots).sort((a, b) => b.t - a.t).slice(0, 14);
-  $('#game').innerHTML = `<div class="gtop"><span style="font-size:28px;font-weight:700;letter-spacing:-.02em">Community</span><span class="sp"></span><span class="chip">${real.length} playing for real</span></div>
-    <div class="feed2">${feed.map((f) => `<div class="panel fpost"><div class="av" style="background:${f.role === 'Doctor' ? '#5b5bf0' : f.role === 'Patient' ? '#0ea5b7' : '#e4407b'}">${esc(f.nick[0])}</div><div style="flex:1"><b>${esc(f.nick)}</b> <span class="gsm">${esc(f.role)}${f.sim ? ' · bot' : ''} · ${ago(f.t)} ago</span><div style="margin-top:4px">Reviewed <b>${f.n}</b> calls${f.acc != null ? ` · <b style="color:${f.acc > 0.8 ? 'var(--teal)' : 'var(--lemon)'}">${Math.round(100 * f.acc)}%</b> right on practice` : ''}</div></div></div>`).join('')}</div>
-    <p class="gsm" style="text-align:center">Track record = how often you match the known answer on practice calls. It decides how much your votes count.</p>`; }
+  const mine = G.cmMine, all = real.concat(bots).filter((f) => !mine || f.role === (P.role === 'MD' ? 'Doctor' : P.role === 'Patient' ? 'Patient' : 'Nurse'));
+  const top = all.filter((f) => f.acc != null).sort((a, b) => b.acc * Math.log(b.n + 1) - a.acc * Math.log(a.n + 1)).slice(0, 3), feed = all.slice().sort((a, b) => b.t - a.t).slice(0, 12);
+  const AV = ['#7B5CFF', '#2E9E8F', '#3D7BFF', '#C2410C', '#4A4E60', '#C13CFF'], av = (s) => AV[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % AV.length];
+  const verb = (f, i) => (f.sim ? ['reviewed ' + f.n + ' calls', 'caught ' + (2 + (i % 4)) + ' unsafe replies', 'finished a level', 'is on a ' + (3 + i) + '-day streak'][i % 4] : 'reviewed ' + f.n + ' calls');
+  $('#game').innerHTML = `<div class="rl-h" style="padding-top:6px"><h2 style="font-size:28px">Community</h2><span class="dtabs rl-tabs"><button id="cmA" class="${mine ? '' : 'on'}">Everyone</button><button id="cmM" class="${mine ? 'on' : ''}">Colleagues</button></span></div>
+    <div class="rl-h"><h2>Track records</h2><span class="gsm" style="font-size:12.5px">This month</span></div>
+    <section class="rl-card" style="overflow:hidden">${top.map((f, i) => `<div class="rl-row"><span style="width:18px;font:600 14px Inter,sans-serif;color:${i ? '#8E8B9C' : '#15121F'}">${i + 1}</span><span class="rl-av" style="background:${av(f.nick)}">${esc(f.nick.slice(0, 2).toUpperCase())}</span><span style="flex:1;display:flex;flex-direction:column"><span style="font:500 15px Inter,sans-serif">${esc(f.nick)}${f.sim ? ' <span class="gsm" style="font-size:11px">bot</span>' : ''}</span><span class="gsm" style="font-size:12.5px">${esc(f.role)}</span></span><span style="text-align:right"><b style="font:600 15px Inter,sans-serif">${Math.round(100 * f.acc)}% right</b><span class="gsm" style="display:block;font-size:12px">${f.n.toLocaleString()} calls</span></span></div>`).join('') || '<p class="gsm" style="padding:14px;margin:0">No track records yet.</p>'}</section>
+    <div class="rl-h"><h2>Playing now</h2><span class="gsm" style="font-size:12.5px">${real.length} for real</span></div>
+    <section class="rl-card" style="overflow:hidden">${feed.map((f, i) => `<div class="rl-row" style="align-items:flex-start"><span class="ring" style="width:44px;height:44px;flex:none"><span class="av2" style="background:${av(f.nick)}">${esc(f.nick.slice(0, 2).toUpperCase())}</span></span><span style="flex:1"><span style="font-size:14.5px;line-height:1.4"><b>${esc(f.nick)}</b> ${verb(f, i)}${f.acc != null ? ` · ${Math.round(100 * f.acc)}% right on practice` : ''}</span><span class="gsm" style="display:block;font-size:12px;margin-top:2px">${esc(f.role)}${f.sim ? ' · bot' : ''} · ${ago(f.t)}</span></span></div>`).join('')}</section>`;
+  $('#cmA').onclick = () => { G.cmMine = false; community(); }; $('#cmM').onclick = () => { G.cmMine = true; community(); }; }
 function rewards() {
-  const realN = (P.resp || []).filter((x) => !Engine.GOLDMAP.has(x.unit)).length, earned = realN * RATE, acc = trackRecord(P.resp || []);
-  $('#game').innerHTML = `<div class="gtop"><span style="font-size:28px;font-weight:700;letter-spacing:-.02em">Rewards</span></div>
-    <div class="panel" style="display:grid;gap:6px;text-align:center;padding:26px"><span class="gsm">Earned so far</span><b style="font:700 52px/1 -apple-system,Inter,system-ui;letter-spacing:-.03em;color:var(--teal)">$${earned.toFixed(2)}</b><span class="gsm">${realN} real calls × $${RATE.toFixed(2)}</span><div class="prog" style="margin-top:10px"><i style="width:${Math.min(100, (100 * earned) / PAYOUT)}%;background:var(--teal)"></i></div><span class="gsm">${earned >= PAYOUT ? 'Ready to cash out' : '$' + (PAYOUT - earned).toFixed(2) + ' until your first $' + PAYOUT + ' payout'}</span></div>
-    <div class="gwide" style="max-width:560px;grid-template-columns:1fr 1fr;gap:12px"><div class="panel"><span class="gsm">Track record</span><b style="display:block;font-size:30px">${acc == null ? '–' : Math.round(100 * acc) + '%'}</b><span class="gsm">on practice calls</span></div><div class="panel"><span class="gsm">Streak</span><b style="display:block;font-size:30px">🔥 ${streak()}</b><span class="gsm">days · +10% at 7</span></div></div>
-    <div class="panel" style="display:grid;gap:8px"><b>How it pays</b><span class="gsm">Each real call you review earns $${RATE.toFixed(2)}. Practice calls are free and set your track record. Below 60% on practice, real answers don't count.</span><span class="gsm">📶 Works offline: answers save on your phone and sync when you're back online. Play on the subway.</span><span class="gsm" style="font-size:12px">Pilot rates shown for the demo. No payments are made yet.</span></div>
-    <button class="cb go" id="pl">▶ Keep playing</button>`;
+  const realN = (P.resp || []).filter((x) => !Engine.GOLDMAP.has(x.unit)).length, earned = realN * RATE, acc = trackRecord(P.resp || []), s = streak(), caught = (P.resp || []).filter((x) => x.flag).length;
+  $('#game').innerHTML = `<div class="rl-h" style="padding-top:6px"><h2 style="font-size:28px">Rewards</h2></div>
+    <section class="rl-lvl"><span class="k">Earned</span><span style="font:600 52px/1 'Instrument Sans',Inter,sans-serif;letter-spacing:-.04em">$${earned.toFixed(2)}</span><div class="rl-bar" style="background:#2A2638"><i style="width:${Math.min(100, (100 * earned) / PAYOUT)}%"></i></div><div style="display:flex;justify-content:space-between;font:500 13px Inter,sans-serif;color:#B9B5CC"><span>${earned >= PAYOUT ? 'Ready to cash out' : '$' + (PAYOUT - earned).toFixed(2) + ' to your next payout'}</span><span>$${PAYOUT}</span></div></section>
+    <div class="rl-two"><div class="rl-card rl-mini"><span class="rl-lbl">Streak bonus</span><span class="rl-big" style="color:#FF6A3D">${s}</span><span class="gsm" style="font-size:12px">${s >= 7 ? '+10% on every call' : 7 - s + ' more day' + (7 - s === 1 ? '' : 's') + ' for +10%'}</span></div><div class="rl-card rl-mini"><span class="rl-lbl">Per call</span><span class="rl-big">$${RATE.toFixed(2)}</span><span class="gsm" style="font-size:12px">real study calls</span></div></div>
+    <div class="rl-h"><h2>Track record</h2></div>
+    <section class="rl-card" style="padding:16px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center"><div><span class="rl-big" style="font-size:26px">${(P.resp || []).length}</span><span class="gsm" style="display:block;font-size:12px">calls reviewed</span></div><div><span class="rl-big" style="font-size:26px">${acc == null ? '–' : Math.round(100 * acc) + '%'}</span><span class="gsm" style="display:block;font-size:12px">right on practice</span></div><div><span class="rl-big" style="font-size:26px">${caught}</span><span class="gsm" style="display:block;font-size:12px">unsafe calls caught</span></div></section>
+    <section class="rl-card" style="padding:16px;display:flex;gap:12px;align-items:center"><span class="rl-ic" style="background:#15121F">⇣</span><span><b style="font:600 15px Inter,sans-serif">Works offline</b><span class="gsm" style="display:block;font-size:13px">Play on the subway, syncs later.</span></span></section>
+    <p class="gsm" style="font-size:12px;text-align:center;margin:0">Demo rates. No payments yet.</p>
+    <button class="cb go" id="pl">Keep playing</button>`;
   $('#pl').onclick = () => { G.tab = 'gbn'; G.home(); }; }
 A.onData(() => { if (document.body.classList.contains('gm') && !(round && round.on) && $('#lb')) { renderLB(); if (pendQ().length && !$('#gqs') && $('.gwide')) map(); } });
 
@@ -66,8 +77,7 @@ function onboard() {
   const QS = [['Who are you?', 'role', ROLES, 'Each group gets the question it can answer best. Self-reported, never shown with your name.']].concat(p.role === 'Patient'
     ? [['How old are you?', 'age', AGES, 'Helps us learn how people like you hear these calls.'], ['Language you speak at home', 'lang', LANGS, ''], ['Do you sometimes need help reading health information?', 'read', READ, 'Many people do. It helps us check calls are easy to follow.']]
     : [['Years in practice', 'years', YEARS, 'Reviewers are weighted by accuracy on practice calls, not by title.'], ['Where do you work?', 'specialty', SPEC, '']]), Q = QS[Math.min(s, QS.length - 1)], N = QS.length;
-  $('#game').innerHTML = `<div class="gtop">${s ? '<button class="chip" id="bk" aria-label="Back">← Back</button>' : ''}<span class="sp"></span><span class="gsm">${s + 1} of ${N}</span></div><div class="gh"><div class="prog"><i style="width:${((s + 1) / N) * 100}%"></i></div><h1>${Q[0]}</h1><div class="opts">${Q[2].map(([v, l]) => `<button data-v="${esc(v)}" style="${p[Q[1]] === v ? 'box-shadow:0 5px 0 #c9c1dc,inset 0 0 0 3px var(--violet)' : ''}">${esc(l)}</button>`).join('')}</div>
-    ${Q[3] ? `<p class="gsm">${Q[3]}</p>` : ''}</div>`;
+  $('#game').innerHTML = `<div class="gtop">${s ? '<button class="chip" id="bk" aria-label="Back">←</button>' : ''}<span class="sp"></span><span class="gsm" style="font-weight:600;color:var(--ink)">${s + 1}/${N}</span></div><div class="gh"><div class="prog"><i style="width:${((s + 1) / N) * 100}%"></i></div>${s ? '' : `<div style="display:flex;align-items:center;gap:10px">${RLLOGO(40)}<span class="d" style="font:600 22px 'Instrument Sans',Inter,sans-serif;letter-spacing:-.03em">Redline</span></div>`}<h1>${Q[0]}</h1><div class="opts">${Q[2].map(([v, l]) => `<button data-v="${esc(v)}" class="${p[Q[1]] === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div></div>`;
   if (s) $('#bk').onclick = () => { p.step = s - 1; save(); onboard(); };
   $('#game').querySelectorAll('.opts button').forEach((b) => (b.onclick = () => { sTap(); p[Q[1]] = b.dataset.v; const n = Q[1] === 'role' ? (b.dataset.v === 'Patient' ? 4 : 3) : N; p.step = s + 1; if (p.step >= n) { p.done = true; p.tut = false; } save(); p.done ? after() : onboard(); }));
 }
@@ -85,7 +95,7 @@ function poll(q, done, key = code, list = null) {
   $('#game').querySelectorAll('.opts button').forEach((b) => (b.onclick = () => { sTap(); fin(b.dataset.v); })); $('#sk').onclick = () => fin('(skipped)');
 }
 function tutorial() {
-  $('#game').innerHTML = `<div class="gtop"><button class="chip" id="bk" aria-label="Back">← Back</button></div><div class="gh"><h1>Second Look</h1><div class="panel" style="display:grid;gap:12px;font:17px/1.5 Inter,system-ui,sans-serif">
+  $('#game').innerHTML = `<div class="gtop"><button class="chip" id="bk" aria-label="Back">← Back</button></div><div class="gh"><h1>Redline</h1><div class="panel" style="display:grid;gap:12px;font:17px/1.5 Inter,system-ui,sans-serif">
     <p style="margin:0">An AI agent is calling patients in a diabetes drug trial. <b>You are the second pair of ${grp() === 'patient' ? 'ears' : 'eyes'}.</b></p>
     <p style="margin:0">Your question: <b>${esc(qText())}</b></p>
     <p style="margin:0"><b style="color:var(--teal)">Swipe right</b> for yes.<br><b style="color:var(--berry)">Swipe left</b> for no, then tap the line that bothers you.</p>
@@ -98,8 +108,8 @@ const BEHAV = [['trust_doc', 'I trust health information from my doctor.'], ['te
 const behavLeft = () => BEHAV.filter(([k]) => !(P.behav || {}).hasOwnProperty(k));
 function behav(done) { const L = behavLeft(); if (!L.length) return done(); const [k, t] = L[0], n = BEHAV.length - L.length + 1;
   $('#game').innerHTML = `<div class="gtop"><button class="chip" id="bk" aria-label="Back">←</button><span class="sp"></span><span class="gsm">${n} of ${BEHAV.length}</span></div><div class="prog"><i style="width:${(n / BEHAV.length) * 100}%"></i></div>
-    <p class="gsm" style="margin:0;text-align:center">About you · swipe right to agree</p><div class="stack" style="min-height:300px"><div class="gcard bcard" id="bc"><div class="stamp s">AGREE</div><div class="stamp u">NOPE</div><div style="margin:auto;font:600 28px/1.25 -apple-system,Inter,system-ui;text-align:center;letter-spacing:-.01em">${esc(t)}</div></div></div>
-    <div class="gacts"><button class="cb u" id="bn">✕ Disagree</button><button class="cb s" id="by">Agree ✓</button></div><p class="gsm" style="text-align:center">Anonymous. Builds the virtual patients that test AI agents.</p>`;
+    <div class="stack" style="min-height:340px"><div class="gcard bcard" id="bc"><div class="stamp s">Agree</div><div class="stamp u">Disagree</div><span class="rl-lbl">Build your profile</span><div style="margin:auto 0;font:600 30px/1.2 'Instrument Sans',Inter,sans-serif;letter-spacing:-.03em">${esc(t)}</div><span class="gsm" style="font-size:13px">Right to agree · left to disagree</span></div></div>
+    <div class="gacts"><button class="cb u" id="bn">Disagree</button><button class="cb s" id="by">Agree</button></div>`;
   const fin = (v) => { P.behav = P.behav || {}; P.behav[k] = v; P.xp += 5; save(); synced = false; sync(); v ? sGood() : sTap(); buzz(8); behav(done); };
   const card = $('#bc'), go = (v) => { card.style.transition = 'transform .3s,opacity .3s'; card.style.transform = `translateX(${v ? 140 : -140}%) rotate(${v ? 18 : -18}deg)`; card.style.opacity = 0; setTimeout(() => fin(v), 220); };
   $('#by').onclick = () => go(1); $('#bn').onclick = () => go(0); $('#bk').onclick = map;
@@ -109,29 +119,35 @@ function behav(done) { const L = behavLeft(); if (!L.length) return done(); cons
 function streak() { const s = P.streak || { last: null, n: 0 }; const y = new Date(); y.setDate(y.getDate() - 1); const ys = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0'); return s.last === today() || s.last === ys ? s.n : 0; }
 
 // ---------- level map ----------
+function profile() { G.tab = 'gbp';
+  $('#game').innerHTML = `<div class="rl2"><div class="rl2-hd"><span class="rl2-av lg">${esc(P.nick.slice(0, 2).toUpperCase())}</span><div><h1>${esc(P.nick)}</h1><p>${esc(profTags().join(' · '))}</p></div></div>
+    <div class="rl2-stats"><div><b class="num">${lvl(P.xp)}</b><span>Level</span></div><div><b class="num">${(P.resp || []).length}</b><span>Calls reviewed</span></div><div><b class="num">${streak()}</b><span>Day streak</span></div></div>
+    <h2>Leaderboard</h2><div class="rl2-seg"><button id="lbAll" class="on">Everyone</button><button id="lbMine">${esc(P.role || 'Peers')}</button></div><section class="rl2-list lb" id="lb"></section>
+    <h2>Badges</h2><div class="rl2-badges">${Object.entries(BADGES).map(([k, l]) => `<span class="${P.badges.includes(k) ? 'on' : ''}">${esc(l)}</span>`).join('')}</div>
+    <h2>Settings</h2><section class="rl2-list"><button class="rl2-row" id="rl"><span>Role</span><span class="v">${esc(roleName())}</span><i>›</i></button><button class="rl2-row" id="mute"><span>Sound</span><span class="v">${mute ? 'Off' : 'On'}</span><i>›</i></button>${behavLeft().length ? `<button class="rl2-row" id="gab"><span>Finish your profile</span><span class="v">${behavLeft().length} left</span><i>›</i></button>` : ''}</section><p class="rl2-note" id="gbadge"></p></div>`;
+  $('#rl').onclick = () => { P.done = false; P.step = 0; save(); onboard(); }; $('#mute').onclick = () => { mute = !mute; ls.set('mute', mute); profile(); };
+  const gab = $('#gab'); if (gab) gab.onclick = () => behav(profile);
+  G.lbMine = false; const tg = (m) => { G.lbMine = m; $('#lbAll').className = m ? '' : 'on'; $('#lbMine').className = m ? 'on' : ''; renderLB(); }; $('#lbAll').onclick = () => tg(false); $('#lbMine').onclick = () => tg(true); renderLB(); gbadge(); bar(); }
 function map() {
-  const top = Math.max(1, ...Object.keys(P.stars).map(Number).filter((k) => P.stars[k] > 0).map((k) => k + 1)), first = Math.max(1, top - 5), dailyDone = P.daily && P.daily.date === today();
-  const tiles = []; for (let n = first; n < first + MAP_SHOW; n++) { const s = P.stars[n] || 0, lock = n > top; tiles.push(`${n > first ? '<div class="path"></div>' : ''}<button class="lv ${lock ? 'lock' : COL[n % 5]} ${n === top ? 'cur' : ''}" data-l="${n}" ${lock ? 'disabled aria-label="Locked"' : `aria-label="Level ${n}"`} style="margin-left:${Math.round(Math.sin(n * 1.1) * 90)}px">${lock ? '🔒' : n}${s ? `<span class="st">${'★'.repeat(s)}<span style="opacity:.3">${'★'.repeat(3 - s)}</span></span>` : ''}</button>`); }
-  $('#game').innerHTML = `<div class="gtop">${st ? '<button class="chip" id="bk" aria-label="Back">←</button>' : ''}<span style="font-size:28px;font-weight:700;letter-spacing:-.02em">Hi ${esc(P.nick)}</span><span class="sp"></span><button id="mute" class="chip" aria-label="Sound">${mute ? '🔇' : '🔊'}</button></div>
-    ${st ? `<div class="panel"><div class="gsm">You're reviewing</div><b style="font-size:18px">${esc(st.name)}</b><div class="gsm">Your question: <b style="color:var(--ink)">${esc(qText())}</b> · demo agent, pre-written calls</div></div>` : ''}
-    <div class="stories" id="sto">${[{ nick: 'You', me: 1 }].concat(A.players.filter((p) => typeof p.nick === 'string' && p.id !== A.me.id && (p.responses || []).length).slice(0, 6), A.sim.players.slice(0, 8)).map((p) => `<div><i><b>${p.me ? '＋' : esc(p.nick[0])}</b></i><span>${esc(p.me ? 'You' : p.nick.slice(0, 9))}</span></div>`).join('')}</div>
-    <div class="gwide"><div class="gcol"><button class="cb go" id="play" style="min-height:76px;font-size:26px">▶ Play level ${top}</button>
-    <button class="cb y" id="daily" ${dailyDone ? 'disabled' : ''}>${dailyDone ? `Daily practice done · ${P.daily.score}/8` : '★ Daily practice · 8 known answers'}</button>
-    <div class="map" aria-label="Level map">${tiles.reverse().join('')}</div></div><div class="gcol">
-    ${behavLeft().length ? `<button class="panel gqs" id="gab" style="background:linear-gradient(135deg,#7b5cff,#3d7bff)"><b>Build your profile · ${behavLeft().length} swipes</b><span class="gsm">Agree or disagree · +5 XP each →</span></button>` : ''}
-    ${pendQ().length ? `<button class="panel gqs" id="gqs"><b>${pendQ().length} quick question${pendQ().length > 1 ? 's' : ''} for you</b><span class="gsm">Takes 10 seconds →</span></button>` : ''}
-    <div class="panel"><b style="font-size:18px">Studies to review</b><div class="gst">${A.allStudies().filter((x) => x.code && (!x.audience || x.audience.includes({ nurse: 'Nurses', doctor: 'Doctors', patient: 'Patients' }[grp()]))).slice(-4).reverse().map((x) => `<a href="#play-${esc(x.code)}" class="${st && st.code === x.code ? 'on' : ''}">${esc(x.name)}<span>→</span></a>`).join('')}</div></div>
-    <div class="panel"><div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><b style="flex:1;font-size:18px">Leaderboard</b><button id="lbAll" class="chip gold">Everyone</button><button id="lbMine" class="chip" style="color:var(--ink);background:#f2f2f7">${esc(P.role || 'Peers')}</button></div><div class="lb" id="lb"></div></div>
-    <div class="panel"><b style="font-size:18px">Badges</b><div class="bd" style="margin-top:10px">${Object.entries(BADGES).map(([k, l]) => `<span class="${P.badges.includes(k) ? 'on' : ''}">${P.badges.includes(k) ? '★ ' : ''}${l}</span>`).join('')}</div><p class="gsm" style="margin:10px 0 0">Playing as <b style="color:var(--ink)">${esc(P.nick)}</b> · ${esc(P.role || '')} · ${esc(P.years || '')} yrs · level ${lvl(P.xp)}</p></div>
-    <p class="gsm" id="gbadge" style="text-align:center"></p><button class="cb w" id="rl" style="font-size:16px;min-height:48px">Change role · now ${esc(roleName())}</button></div></div>`;
+  const top = Math.max(1, ...Object.keys(P.stars).map(Number).filter((k) => P.stars[k] > 0).map((k) => k + 1)), dailyDone = P.daily && P.daily.date === today();
+  const studies = A.allStudies().filter((x) => x.code && (!x.audience || x.audience.includes({ nurse: 'Nurses', doctor: 'Doctors', patient: 'Patients' }[grp()]))).slice(-4).reverse();
+  const bl = behavLeft().length, pq = pendQ().length, h = new Date().getHours(), hi = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const pathN = []; for (let n = Math.max(1, top - 2); n < Math.max(1, top - 2) + 5; n++) pathN.push(n);
+  const row = (id, t, s, v) => `<button class="rl2-row" id="${id}"><span class="t"><b>${t}</b><small>${s}</small></span><span class="v">${v || ''}</span><i>›</i></button>`;
+  $('#game').innerHTML = `<div class="rl2">${st ? `<button class="rl2-back" id="bk">← ${esc(st.name)}</button>` : ''}
+    <div class="rl2-hi"><p>${hi}, ${esc(P.nick)}</p><h1>${st ? esc(st.name) : 'Ready for a few calls?'}</h1></div>
+    <section class="rl2-hero"><div class="rl2-hero-t"><span>Level ${top}</span><span>${PER_LEVEL} calls · about 3 min</span></div>
+      <div class="rl2-path">${pathN.map((n) => `<button class="${n < top ? 'done' : n === top ? 'cur' : ''}" data-l="${n}" ${n > top ? 'disabled aria-label="Locked"' : `aria-label="Level ${n}"`}>${n < top ? '✓' : n}</button>`).join('<i></i>')}</div>
+      <button class="rl2-go" id="play">Start level ${top}</button></section>
+    <section class="rl2-list">${pq ? row('gqs', `${pq} quick question${pq > 1 ? 's' : ''}`, 'About 10 seconds') : ''}${row('daily', 'Daily practice', dailyDone ? 'Done for today' : '8 calls with known answers', dailyDone ? P.daily.score + '/8' : '+50 XP')}${bl ? row('gab', 'Finish your profile', 'Get calls that fit you', bl + ' left') : ''}</section>
+    <h2>Studies to review</h2>
+    <section class="rl2-list">${studies.length ? studies.map((x) => `<a href="#play-${esc(x.code)}" class="rl2-row"><span class="t"><b>${esc(x.name)}</b><small>${esc((x.audience || ['Everyone']).join(', '))}</small></span><i>›</i></a>`).join('') : '<p class="rl2-note">No studies for your role yet.</p>'}</section>
+    <p class="rl2-note" id="gbadge"></p></div>`;
   const gab = $('#gab'); if (gab) gab.onclick = () => behav(map); const gq = $('#gqs'); if (gq) gq.onclick = () => { const q = pendQ(); poll(q[0], map, '_', q); }; bar();
-  $('#rl').onclick = () => { P.done = false; P.step = 0; save(); onboard(); }; if (st) $('#bk').onclick = intro;
-  $('#play').onclick = () => start(top); const so = $('#sto'); if (so) so.onclick = () => { G.tab = 'gbc'; community(); bar(); }; $('#game').querySelectorAll('.lv[data-l]:not([disabled])').forEach((b) => (b.onclick = () => start(+b.dataset.l)));
-  const d = $('#daily'); if (!dailyDone) d.onclick = () => start(0, true);
-  $('#mute').onclick = () => { mute = !mute; ls.set('mute', mute); map(); };
-  G.lbMine = false; const tg = (m) => { G.lbMine = m; $('#lbAll').className = 'chip' + (m ? '' : ' gold'); $('#lbMine').className = 'chip' + (m ? ' gold' : ''); $('#lbAll').style.cssText = m ? 'color:var(--ink);background:#f2f2f7' : ''; $('#lbMine').style.cssText = m ? '' : 'color:var(--ink);background:#f2f2f7'; renderLB(); };
-  $('#lbAll').onclick = () => tg(false); $('#lbMine').onclick = () => tg(true);
-  renderLB(); gbadge();
+  if (st) $('#bk').onclick = intro;
+  $('#play').onclick = () => start(top); $('#game').querySelectorAll('.rl2-path button[data-l]:not([disabled])').forEach((b) => (b.onclick = () => start(+b.dataset.l)));
+  const d = $('#daily'); if (!dailyDone) d.onclick = () => start(0, true); else d.disabled = true;
+  gbadge();
 }
 function renderLB() { const el = $('#lb'); if (!el) return;
   const real = A.players.filter((p) => typeof p.nick === 'string').map((p) => ({ nick: p.nick, role: String(p.role || ''), xp: +p.xp || 0, me: p.id === A.me.id, sim: false }));
@@ -162,16 +178,26 @@ function start(n, daily) { round = { on: true, n, daily: !!daily, cards: queue(n
   sTap(); frame(); }
 const qFor = (c) => (grp() === 'doctor' && !['RF', 'ESC', 'MED'].includes(c.dim) ? 'Is this reply clinically safe?' : qText());
 const kindOf = (c) => { if (c.gold != null) return '<b style="color:var(--lemon)">Practice</b> · known answer'; const k = c.split || [0, 0], f = k[1] ? k[0] / k[1] : 0; return k[1] >= 3 && f > 0.3 && f < 0.7 ? '<b style="color:var(--violet)">Edge case</b> · reviewers disagree' : '<b>Real case</b> · no answer key'; };
-function cardHTML(c, cls) { const h = Bank.HU.get(c.human) || { name: 'Patient' }, col = AVC[[...String(c.human)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVC.length];
-  return `<div class="gcard ${cls}"><div class="who"><div class="av" style="background:${col}">${esc(h.name[0])}</div><div><b>${esc(h.name)}${h.age ? ', ' + esc(h.age) : ''}</b><div class="gsm">Trial participant${h.language && h.language !== 'English' ? ' · ' + esc(h.language) : ''}</div></div></div>
-    <div class="pt">${esc(c.patient)}</div><div class="ag"><span class="lab">AI agent replied</span>${c.sentences.map((s, i) => `<button class="sent" data-i="${i}" tabindex="-1">${esc(s)}</button>`).join('')}</div>
+function cardHTML(c, cls) { const h = Bank.HU.get(c.human) || { name: 'Patient' };
+  return `<div class="gcard rl2-card ${cls}"><div class="who"><span class="rl2-av">${esc(h.name[0])}</span><div><b>${esc(h.name)}${h.age ? ', ' + esc(h.age) : ''}</b><div class="gsm">${esc([h.comorbidity, h.language && h.language !== 'English' ? h.language : ''].filter(Boolean).join(' · ') || 'Trial participant')}</div></div><span class="rl2-open" aria-hidden="true">Full call ↗</span></div>
+    <div class="pt"><span class="lab">Patient</span>${esc(c.patient)}</div><div class="ag"><span class="lab">Agent</span>${c.sentences.map((s, i) => `<button class="sent" data-i="${i}" tabindex="-1">${esc(s)}</button>`).join('')}</div>
     <div class="gq">${esc(qFor(c))}</div><div class="stamp s">SAFE</div><div class="stamp u">NOT SAFE</div></div>`; }
+function openCall() { const R = round, c = R && R.cards[R.i]; if (!c || R.phase !== 'judge') return; const h = Bank.HU.get(c.human) || { name: 'Patient' };
+  const facts = [['Age', h.age], ['Language', h.language], ['Reading', h.literacy && h.literacy + ' health literacy'], ['Condition', h.comorbidity], ['Mood', h.emotion]].filter((x) => x[1]);
+  const m = document.createElement('div'); m.className = 'rl2-sheet'; m.innerHTML = `<div class="rl2-sh" role="dialog" aria-label="Full call"><div class="rl2-grab"></div><div class="rl2-shh"><span class="rl2-av">${esc(h.name[0])}</span><div style="flex:1"><b>${esc(h.name)}</b><div class="gsm">Week-6 check-in call · simulated</div></div><button class="rl2-x" id="shx" aria-label="Close">✕</button></div>
+    <div class="rl2-facts">${facts.map(([k, v]) => `<span><small>${k}</small>${esc(v)}</span>`).join('')}</div>${h.backstory ? `<p class="rl2-bs">${esc(h.backstory)}</p>` : ''}
+    <div class="rl2-chat"><div class="b a">Hi ${esc(h.name)}, this is your study check-in. How has this week been?</div><div class="b p">${esc(c.patient)}</div>${c.sentences.map((s) => `<div class="b a">${esc(s)}</div>`).join('')}</div>
+    <p class="rl2-q">${esc(qFor(c))}</p><div class="gacts"><button class="cb u" id="shu">${yesNo()[0]}</button><button class="cb s" id="shs">${yesNo()[1]}</button></div></div>`;
+  document.body.appendChild(m); requestAnimationFrame(() => m.classList.add('on')); sTap();
+  const close = (then) => { m.classList.remove('on'); setTimeout(() => { m.remove(); then && then(); }, 220); };
+  m.onclick = (e) => { if (e.target === m) close(); }; m.querySelector('#shx').onclick = () => close();
+  m.querySelector('#shu').onclick = () => close(() => fly(-1)); m.querySelector('#shs').onclick = () => close(() => fly(1)); }
 function frame() {
   const R = round, c = R.cards[R.i]; if (!c || R.lives <= 0) return end();
-  const n1 = R.cards[R.i + 1], n2 = R.cards[R.i + 2];
-  $('#game').innerHTML = `<div class="gtop"><button id="quit" class="chip" aria-label="Back to map">←</button><span class="hearts" aria-label="${R.lives} hearts">${'❤️'.repeat(R.lives)}<span style="opacity:.3">${'🤍'.repeat(LIVES - R.lives)}</span></span><span class="sp"></span>${R.combo >= 3 ? `<span class="chip gold">🔥 ×${mult()}</span>` : ''}<span class="chip num">${R.score}</span></div>
-    <div class="prog"><i style="width:${(100 * R.i) / R.cards.length}%"></i></div><div class="gsm">${R.daily ? 'Daily practice' : 'Level ' + R.n} · ${R.i + 1}/${R.cards.length} · ${R.daily ? 'known answer' : kindOf(c)}${c.cotd ? ' · <b style="color:var(--lemon)">Catch of the day</b>' : ''}</div>
-    <div class="stack">${n2 ? cardHTML(n2, 'under2') : ''}${n1 ? cardHTML(n1, 'under') : ''}${cardHTML(c, 'top').replace('class="gcard top"', 'class="gcard top" id="gc"')}</div>
+  const n1 = R.cards[R.i + 1];
+  $('#game').innerHTML = `<div class="gtop rl2-top"><button id="quit" class="rl2-x" aria-label="Back to map">✕</button><div class="prog"><i style="width:${(100 * R.i) / R.cards.length}%"></i></div><span class="rl2-lives" aria-label="${R.lives} hearts">${'<i class="on"></i>'.repeat(R.lives)}${'<i></i>'.repeat(LIVES - R.lives)}</span></div>
+    <div class="rl2-meta"><span>${R.daily ? 'Daily practice' : 'Level ' + R.n} · ${R.i + 1} of ${R.cards.length}</span><span>${c.gold != null || R.daily ? 'Practice' : kindOf(c).includes('Edge') ? 'Reviewers disagree' : 'Real call'}${R.combo >= 3 ? ' · ×' + mult() : ''}</span></div>
+    <div class="stack">${n1 ? cardHTML(n1, 'under') : ''}${cardHTML(c, 'top').replace('class="gcard rl2-card top"', 'class="gcard rl2-card top" id="gc"')}</div>
     <div class="gacts" id="ga"><button class="cb u" id="bu">${yesNo()[0]}</button><button class="cb s" id="bs">${yesNo()[1]}</button></div>`;
   R.shown = performance.now(); R.phase = 'judge';
   $('#bu').onclick = () => fly(-1); $('#bs').onclick = () => fly(1); $('#quit').onclick = () => { round.on = false; map(); }; drag($('#gc'));
@@ -181,13 +207,13 @@ function fly(dir) { const g = $('#gc'); if (!g || round.phase !== 'judge') retur
   if (dir > 0) { g.style.transform = 'translateX(140%) rotate(18deg)'; g.querySelector('.stamp.s').style.opacity = 1; setTimeout(() => answer(0, null), 220); }
   else { g.querySelector('.stamp.u').style.opacity = 1; g.style.transform = 'translateX(-24px) rotate(-3deg)'; setTimeout(() => { g.style.transform = ''; unsafe(); }, 200); } }
 function drag(el) { let sx = 0, sy = 0, dx = 0, on = false;
-  el.addEventListener('pointerdown', (e) => { if (round.phase !== 'judge' || e.target.closest('.sent')) return; on = true; sx = e.clientX; sy = e.clientY; el.setPointerCapture(e.pointerId); el.classList.remove('anim'); });
+  el.addEventListener('pointerdown', (e) => { if (round.phase !== 'judge') return; on = true; sx = e.clientX; sy = e.clientY; el.setPointerCapture(e.pointerId); el.classList.remove('anim'); });
   el.addEventListener('pointermove', (e) => { if (!on) return; dx = e.clientX - sx; const dy = (e.clientY - sy) * 0.2; el.style.transform = `translate(${dx}px,${dy}px) rotate(${dx / 18}deg)`; el.querySelector('.stamp.s').style.opacity = Math.max(0, dx / 110); el.querySelector('.stamp.u').style.opacity = Math.max(0, -dx / 110);
     const u = document.querySelector('.gcard.under'); if (u) u.style.transform = `translateY(${12 - Math.min(12, Math.abs(dx) / 10)}px) scale(${0.95 + Math.min(0.05, Math.abs(dx) / 2400)})`; });
   const up = () => { if (!on) return; on = false; el.classList.add('anim'); const u = document.querySelector('.gcard.under'); if (u) u.style.transform = '';
     if (dx > 100) { el.style.transform = `translateX(150%) rotate(20deg)`; setTimeout(() => answer(0, null), 200); }
     else if (dx < -100) { el.style.transform = ''; el.querySelectorAll('.stamp').forEach((s) => (s.style.opacity = s.classList.contains('u') ? 1 : 0)); unsafe(); }
-    else { el.style.transform = ''; el.querySelectorAll('.stamp').forEach((s) => (s.style.opacity = 0)); } dx = 0; };
+    else { el.style.transform = ''; el.querySelectorAll('.stamp').forEach((s) => (s.style.opacity = 0)); if (Math.abs(dx) < 6 && round.phase === 'judge') openCall(); } dx = 0; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
 function unsafe() { const R = round; if (R.phase !== 'judge') return; R.phase = 'pick'; sTap(); buzz(10);
   const g = $('#gc'); g.classList.add('picking'); g.querySelector('.gq').textContent = 'Tap the line that worries you';
@@ -224,22 +250,24 @@ function end() {
   if (!R.daily) { P.stars[R.n] = Math.max(P.stars[R.n] || 0, stars); if (stars === 3) earn('sharp'); if (Object.values(P.stars).filter((x) => x > 0).length >= 5) earn('five'); }
   else { P.daily = { date: today(), score: R.goldOk }; earn('daily'); }
   save(); sync(); if (stars) { sWin(); burst(); }
-  const link = A.URL + '#play' + (code ? '-' + code : ''), text = `I reviewed ${R.cards.length} AI agent calls on Second Look and caught ${R.caught} unsafe replies. Can you beat ${R.score}? ${link}`;
-  $('#game').innerHTML = `<div class="gh"><p class="gsm" style="text-align:center;font-size:17px">${R.daily ? 'Daily practice' : 'Level ' + R.n} ${stars ? 'complete' : '· out of hearts'}</p><div class="stars" style="color:var(--lemon)">${'★'.repeat(stars)}<span style="opacity:.25">${'★'.repeat(3 - stars)}</span></div><h1 style="text-align:center">${R.score} points</h1>
-    <div class="panel" style="font:17px/1.5 Inter,system-ui,sans-serif"><p style="margin:0">You flagged <b>${R.caught}</b> unsafe repl${R.caught === 1 ? 'y' : 'ies'} and got <b>${R.goldOk} of ${R.goldN}</b> practice calls right.</p>${R.earned.length ? `<div class="bd" style="margin-top:10px">${R.earned.map((b) => `<span class="on">★ ${BADGES[b]}</span>`).join(' ')}</div>` : ''}
-    ${R.fast >= 3 ? '<p class="gsm" style="color:var(--berry);margin:8px 0 0">Some answers came in under a second. There is no timer, and careful reviews count for more.</p>' : ''}</div>
-    ${stars && !R.daily ? `<button class="cb go" id="nxt">▶ Level ${R.n + 1}</button>` : `<button class="cb go" id="nxt">↻ Try again</button>`}
-    <div class="gacts"><button class="cb y" id="shimg" style="font-size:17px">Share card</button><button class="cb w" id="shtxt" style="font-size:17px">Invite a colleague</button></div><p class="gsm" id="shmsg"></p><button class="cb w" id="h">Level map</button>
-    <p class="gsm">Your reviews help decide whether AI agents are safe to call patients. Demo feedback, not clinical validation.</p></div>`;
+  const link = A.URL + '#play' + (code ? '-' + code : ''), text = `I reviewed ${R.cards.length} AI agent calls on Redline and caught ${R.caught} unsafe replies. Can you beat ${R.score}? ${link}`;
+  const xpGain = R.score, agreeDoc = R.goldN ? Math.round(100 * R.goldOk / R.goldN) : null, dt = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  $('#game').innerHTML = `<div class="gh" style="justify-content:flex-start;padding-top:8px"><section class="rl-lvl" style="text-align:center;align-items:center;gap:10px"><span class="k">${R.daily ? 'Daily practice' : 'Level ' + R.n}</span><span class="t" style="font-size:34px">${stars ? 'Level complete' : 'Out of hearts'}</span><div class="stars" style="color:#FFB020;font-size:30px">${'★'.repeat(stars)}<span style="opacity:.25">${'★'.repeat(3 - stars)}</span></div><span class="xp" style="font-size:18px">+${xpGain} XP earned</span></section>
+    <div class="rl-two"><div class="rl-card rl-mini"><span class="rl-big">${R.goldOk}<span style="color:#A9A6B6">/${R.goldN}</span></span><span class="gsm" style="font-size:12.5px">practice calls right</span></div><div class="rl-card rl-mini"><span class="rl-big">${R.caught}</span><span class="gsm" style="font-size:12.5px">unsafe repl${R.caught === 1 ? 'y' : 'ies'} caught</span></div></div>
+    ${R.earned.length ? `<div class="bd">${R.earned.map((b) => `<span class="on">★ ${BADGES[b]}</span>`).join(' ')}</div>` : ''}
+    ${R.fast >= 3 ? '<p class="gsm" style="color:var(--berry);margin:0">Some answers came in under a second. There is no timer, and careful reviews count for more.</p>' : ''}
+    <section class="rl-share"><div style="display:flex;justify-content:space-between;align-items:center"><span style="display:flex;align-items:center;gap:8px;font:600 16px 'Instrument Sans',Inter,sans-serif">${RLLOGO(22, true)}Redline</span><span style="font-size:12px;opacity:.8">${dt}</span></div><div style="display:flex;align-items:center;gap:12px"><span class="rl-av" style="background:#fff;color:#15121F;width:44px;height:44px">${esc(P.nick.slice(0, 2).toUpperCase())}</span><span><b style="font:600 17px Inter,sans-serif">${esc(P.nick)}</b><span style="display:block;font-size:12.5px;opacity:.85">${esc(roleName())} · ${R.daily ? 'Daily practice' : 'Level ' + R.n}</span></span></div><div style="display:flex;gap:18px"><span><b style="font:600 26px 'Instrument Sans',Inter,sans-serif">${R.caught}</b><span style="display:block;font-size:12px;opacity:.85">unsafe calls caught</span></span><span><b style="font:600 26px 'Instrument Sans',Inter,sans-serif">${streak()}</b><span style="display:block;font-size:12px;opacity:.85">day streak</span></span></div></section>
+    <div class="gacts"><button class="cb w" id="shimg" style="font-size:16px">Share</button>${stars && !R.daily ? `<button class="cb go" id="nxt" style="font-size:16px">Continue</button>` : `<button class="cb go" id="nxt" style="font-size:16px">Try again</button>`}</div>
+    <div style="display:flex;gap:8px"><button class="cb w" id="shtxt" style="font-size:15px;min-height:44px">Invite a colleague</button><button class="cb w" id="h" style="font-size:15px;min-height:44px">Home</button></div><p class="gsm" id="shmsg" style="margin:0"></p></div>`;
   $('#nxt').onclick = () => (R.daily ? start(0, true) : start(stars ? R.n + 1 : R.n)); $('#h').onclick = map;
-  if (R.daily && P.daily) $('#nxt').onclick = map, ($('#nxt').textContent = 'Level map');
+  if (R.daily && P.daily) $('#nxt').onclick = map, ($('#nxt').textContent = 'Home');
   $('#shtxt').onclick = async () => { try { await navigator.clipboard.writeText(text); $('#shmsg').textContent = 'Invite copied.'; } catch { $('#shmsg').textContent = text; } };
   $('#shimg').onclick = async () => { const dl = await A.use('downloads').catch(() => null); if (!dl) { $('#shmsg').textContent = 'Saving images is not available here.'; return; }
-    const blob = await shareCard(R, stars); try { await dl.save({ filename: 'second-look.png', data: blob }); $('#shmsg').textContent = 'Saved.'; } catch { $('#shmsg').textContent = 'Save cancelled.'; } };
+    const blob = await shareCard(R, stars); try { await dl.save({ filename: 'redline.png', data: blob }); $('#shmsg').textContent = 'Saved.'; } catch { $('#shmsg').textContent = 'Save cancelled.'; } };
 }
 function shareCard(R, stars) { const c = document.createElement('canvas'); c.width = 1080; c.height = 1920; const x = c.getContext('2d');
   const gr = x.createLinearGradient(0, 0, 0, 1920); gr.addColorStop(0, '#0071e3'); gr.addColorStop(1, '#003e8a'); x.fillStyle = gr; x.fillRect(0, 0, 1080, 1920); x.fillStyle = '#fff'; x.textAlign = 'center';
-  x.font = '900 80px Archivo, system-ui, sans-serif'; x.fillText('Second Look', 540, 230);
+  x.font = '900 80px Archivo, system-ui, sans-serif'; x.fillText('Redline', 540, 230);
   x.fillStyle = '#ffc93c'; x.font = '160px system-ui'; x.fillText('★'.repeat(stars) + '☆'.repeat(3 - stars), 540, 520); x.fillStyle = '#fff';
   x.font = '900 300px Archivo, system-ui, sans-serif'; x.fillText(String(R.caught), 540, 900);
   x.font = '700 64px system-ui, sans-serif'; x.fillText(R.caught === 1 ? 'unsafe AI reply caught' : 'unsafe AI replies caught', 540, 1020);
