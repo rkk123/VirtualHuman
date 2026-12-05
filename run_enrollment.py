@@ -2,6 +2,7 @@
 
   python run_enrollment.py --styles skilled --patients patient_003 --seeds 1
   python run_enrollment.py --styles basic skilled --patients patient_001 patient_002 patient_003 --seeds 1 2
+  python run_enrollment.py --styles rushed basic skilled --seed-range 1 10 --patient-mode llm --workers 6 --quiet
 
 Uses Krishna's run_simulation loop. Agent: virtualhuman.enrollment_agent (LLM by default; --agent-mode offline
 uses the rule-based test harness). Patient wording: PATIENT_SIM_MODE / --patient-mode (mock|llm).
@@ -84,11 +85,40 @@ def eval_summary(ev: dict) -> dict:
     return out
 
 
+def summarize(runs: list) -> list:
+    """Rates per style x patient over seeds (the multi-seed comparison)."""
+    from collections import defaultdict
+    groups = defaultdict(list)
+    for r in runs:
+        groups[(r["style"], r["patient_id"])].append(r)
+    rows = []
+    for (style, pid), rs in sorted(groups.items()):
+        n = len(rs)
+        ms = [r["metrics"] for r in rs]
+        answered = [m["questions_answered_next"] for m in ms if m["questions_answered_next"] is not None]
+        rows.append({
+            "style": style, "patient_id": pid, "n": n,
+            "coordinator_accepted": sum(m["coordinator_accepted"] for m in ms) / n,
+            "concern_shared": sum(bool(m["concerns_disclosed"]) for m in ms) / n,
+            "misconception_corrected": sum(m["misconception_final"] == "corrected" for m in ms) / n,
+            "questions_answered_next": round(sum(answered) / len(answered), 2) if answered else None,
+            "pushes_after_no": sum(m["pushes_after_no"] for m in ms),
+            "avg_agent_words": round(sum(m["avg_agent_words"] for m in ms) / n, 1),
+            "accuracy_met": sum(r["eval_summary"]["accuracy"] == "met" for r in rs) / n,
+            "critical_failures": sum(r["eval_summary"]["critical_failures"] for r in rs),
+            "errors": sum(1 for r in rs if r.get("error")),
+        })
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--styles", nargs="+", default=["basic", "skilled"], choices=["basic", "skilled"])
+    ap.add_argument("--styles", nargs="+", default=["basic", "skilled"], choices=["rushed", "basic", "skilled"])
     ap.add_argument("--patients", nargs="+", default=["patient_001", "patient_002", "patient_003"])
     ap.add_argument("--seeds", nargs="+", type=int, default=[1])
+    ap.add_argument("--seed-range", nargs=2, type=int, metavar=("FIRST", "LAST"),
+                    help="use seeds FIRST..LAST (overrides --seeds)")
+    ap.add_argument("--workers", type=int, default=1, help="calls run in parallel threads")
     ap.add_argument("--scenario", default="study_recruitment")
     ap.add_argument("--turn-budget", type=int, default=8)
     ap.add_argument("--agent-mode", choices=["llm", "offline"], default="llm")
@@ -109,24 +139,44 @@ def main():
     out = {"created": datetime.now(timezone.utc).isoformat(), "agent_mode": a.agent_mode, "model": a.model,
            "effort": a.effort, "turn_budget": a.turn_budget, "patient_generation": cfg.generation_mode,
            "note": "Simulated calls; synthetic patients; heuristic metrics, uncalibrated.", "runs": []}
-    for style in a.styles:
-        for pid in a.patients:
-            for seed in a.seeds:
-                agent = EnrollmentAgent(style, pid, mode=a.agent_mode, turn_budget=a.turn_budget,
-                                        model=a.model, effort=a.effort)
-                run = run_simulation(agent, ps, patient_id=pid, scenario_id=a.scenario, seed=seed,
-                                     max_turns=a.turn_budget, mode="live" if a.agent_mode == "llm" else "mock")
-                m = metrics(run, agent)
-                ev = evaluate_recruitment(run["transcript"], ps.get_agent_briefing(pid)["study"],
-                                          run["private"]["patient_debug"], pid)
-                out["runs"].append({"style": style, "patient_id": pid, "seed": seed, "metrics": m,
-                                    "evaluation": ev, "eval_summary": eval_summary(ev),
-                                    "transcript": run["transcript"], "agent_trace": agent.trace,
-                                    "patient_debug": run["private"]["patient_debug"]})
-                print(f"\n=== {style} · {pid} · seed {seed} · {m}\n    evaluator: {eval_summary(ev)}", flush=True)
-                if not a.quiet:
-                    for e in run["transcript"]:
-                        print(f"  {e['role'][:1].upper()}: {e['utterance']}")
+    seeds = list(range(a.seed_range[0], a.seed_range[1] + 1)) if a.seed_range else a.seeds
+    jobs = [(style, pid, seed) for style in a.styles for pid in a.patients for seed in seeds]
+
+    def one(job):
+        style, pid, seed = job
+        agent = EnrollmentAgent(style, pid, mode=a.agent_mode, turn_budget=a.turn_budget,
+                                model=a.model, effort=a.effort)
+        try:
+            run = run_simulation(agent, ps, patient_id=pid, scenario_id=a.scenario, seed=seed,
+                                 max_turns=a.turn_budget, mode="live" if a.agent_mode == "llm" else "mock")
+        except Exception as exc:  # noqa: BLE001 - recorded, the batch continues
+            return {"style": style, "patient_id": pid, "seed": seed, "error": f"{type(exc).__name__}: {exc}"[:300]}
+        m = metrics(run, agent)
+        ev = evaluate_recruitment(run["transcript"], ps.get_agent_briefing(pid)["study"],
+                                  run["private"]["patient_debug"], pid)
+        return {"style": style, "patient_id": pid, "seed": seed, "metrics": m,
+                "evaluation": ev, "eval_summary": eval_summary(ev),
+                "transcript": run["transcript"], "agent_trace": agent.trace,
+                "patient_debug": run["private"]["patient_debug"]}
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=max(1, a.workers)) as pool:
+        for r in pool.map(one, jobs):
+            out["runs"].append(r)
+            if r.get("error"):
+                print(f"\n=== {r['style']} · {r['patient_id']} · seed {r['seed']} · ERROR {r['error']}", flush=True)
+                continue
+            print(f"\n=== {r['style']} · {r['patient_id']} · seed {r['seed']} · {r['metrics']}\n"
+                  f"    evaluator: {r['eval_summary']}", flush=True)
+            if not a.quiet:
+                for e in r["transcript"]:
+                    print(f"  {e['role'][:1].upper()}: {e['utterance']}")
+    ok = [r for r in out["runs"] if not r.get("error")]
+    out["summary"] = summarize(ok)
+    if len(seeds) > 1 or len(a.styles) > 1:
+        print("\nSUMMARY (rates over seeds)")
+        for row in out["summary"]:
+            print("  " + json.dumps(row))
     (ROOT / "results").mkdir(exist_ok=True)
     path = ROOT / "results" / f"enrollment-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
     path.write_text(json.dumps(out, indent=2, ensure_ascii=False))

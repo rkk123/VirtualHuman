@@ -3,7 +3,8 @@
 Both agents get exactly the same inputs: the agent briefing for the patient (fictional study fact sheet,
 synthetic referral note, call goal), the conversation so far, the same model, effort and turn budget.
 They differ ONLY in conversational guidance (BASIC_GUIDANCE vs SKILLED_GUIDANCE), which is fixed text,
-written before any evaluation run.
+written before any evaluation run. RUSHED_GUIDANCE is a deliberately weaker baseline (same rules and guards)
+used to check that the simulator separates good callers from poor ones.
 
 The agent never sees patient-simulator internals: no private facts, question agendas, misconceptions,
 persona scores or debug. It sees what a real caller would: the briefing and what the patient says.
@@ -59,7 +60,14 @@ SKILLED_GUIDANCE = (
     "7. Respect 'no' or 'not yet'; keep 'a call from the coordinator' clearly separate from joining the study."
 )
 
-GUIDANCE = {"basic": BASIC_GUIDANCE, "skilled": SKILLED_GUIDANCE}
+# A deliberately weaker baseline for checking that the simulator separates good callers from poor ones.
+# Same rules and guards (no wrong facts, no promises), but it doesn't engage with the person.
+RUSHED_GUIDANCE = (
+    "Approach: get through the key facts quickly, in your own order. Don't ask about the person's situation, "
+    "hesitations or worries; if they hesitate, reassure them in a few words and move on to the coordinator offer."
+)
+
+GUIDANCE = {"basic": BASIC_GUIDANCE, "skilled": SKILLED_GUIDANCE, "rushed": RUSHED_GUIDANCE}
 
 _REFUSAL = re.compile(r"\b(not interested|no,? thank you|no thanks|don't call|stop calling|please don't|"
                       r"i'?m not going to (do|join)|take me off)\b")
@@ -86,7 +94,7 @@ class EnrollmentAgent:
     def __init__(self, style: str, patient_id: str, *, mode: str = "llm", turn_budget: int = 8,
                  model: str = "claude-opus-5-5", effort: str = "low", client: Any = None):
         if style not in GUIDANCE:
-            raise ValueError("style must be 'basic' or 'skilled'")
+            raise ValueError(f"style must be one of {sorted(GUIDANCE)}")
         if mode not in ("llm", "offline"):
             raise ValueError("mode must be 'llm' or 'offline'")
         if turn_budget < 3:
