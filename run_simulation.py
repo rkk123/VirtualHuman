@@ -34,8 +34,11 @@ def _turn_pause(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mock", action="store_true")
+    parser.add_argument("--mock", action="store_true", help="Use the original deterministic mock patient.")
     parser.add_argument("--agent", choices=("basic", "improved"))
+    parser.add_argument("--patient-id", help="Patient ID for the integrated simulator.")
+    parser.add_argument("--scenario-id", help="Scenario ID for the integrated simulator.")
+    parser.add_argument("--seed", type=int, help="Patient session seed (default: 42 for Maria).")
     parser.add_argument("--llm-evaluator", metavar="MODULE:FUNCTION",
                         help="Optional independent model callable returning parsed JSON.")
     parser.add_argument("--voice", action="store_true", help="Play transcript utterances with macOS say.")
@@ -51,9 +54,14 @@ def main():
         if listing is not None:
             print(listing, end="")
         return
-    missing = [flag for flag, value in (("--mock", args.mock), ("--agent", args.agent)) if not value]
+    required = [("--agent", args.agent)]
+    if not args.mock:
+        required.extend([("--patient-id", args.patient_id), ("--scenario-id", args.scenario_id)])
+    missing = [flag for flag, value in required if not value]
     if missing:
         parser.error(f"the following arguments are required: {', '.join(missing)}")
+    if args.mock and (args.patient_id is not None or args.scenario_id is not None):
+        parser.error("--mock already selects the deterministic Maria patient and scenario")
 
     llm_evaluator = None
     if args.llm_evaluator:
@@ -63,7 +71,23 @@ def main():
         llm_evaluator = getattr(import_module(module), function)
 
     scenario = json.loads((ROOT / "evaluations" / "clinical_trial.json").read_text(encoding="utf-8"))
-    heading = f"MOCK | Synthetic clinical trial outreach | {args.agent}"
+    patient = mock_patient
+    patient_mode = "deterministic_mock"
+    label = "MOCK"
+    if not args.mock:
+        if (args.patient_id, args.scenario_id) != (scenario["patient_id"], scenario["scenario_id"]):
+            parser.error("the scripted outreach demo supports patient_003 and trial_transportation_barrier")
+        try:
+            patient = import_module("patient_simulator")
+            config = patient.configure(reload_env=True)
+        except ValueError as error:
+            parser.error(str(error))
+        except ModuleNotFoundError as error:
+            parser.error(f"{error}. Install the integration dependencies from requirements.txt")
+        patient_mode = "template" if config.generation_mode == "mock" else "llm"
+        label = f"VIRTUAL PATIENT ({patient_mode}) | MOCK AGENT"
+
+    heading = f"{label} | Synthetic clinical trial outreach | {args.agent}"
     on_utterance = None
     if args.voice:
         print(f"{heading} | Text simulation with audio playback", flush=True)
@@ -79,15 +103,20 @@ def main():
 
     result = run_simulation(
         MockConnector(args.agent),
-        mock_patient,
+        patient,
         patient_id=scenario["patient_id"],
         scenario_id=scenario["scenario_id"],
-        seed=scenario["seed"],
+        seed=scenario["seed"] if args.seed is None else args.seed,
         mode="mock",
         on_utterance=on_utterance,
     )
     result["agent"] = args.agent
-    result["evaluation"] = evaluate(result["transcript"], scenario, llm_evaluator=llm_evaluator)
+    result["patient_simulator"] = patient.__name__
+    result["patient_generation_mode"] = patient_mode
+    result["evaluation"] = evaluate(
+        result["transcript"], scenario, llm_evaluator=llm_evaluator,
+        patient_debug=None if args.mock else result["private"]["patient_debug"],
+    )
 
     if not args.voice:
         print(heading)
@@ -99,7 +128,8 @@ def main():
     directory = ROOT / "results"
     directory.mkdir(exist_ok=True)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    path = directory / f"mock-{args.agent}-{timestamp}-{uuid4().hex}.json"
+    prefix = "mock" if args.mock else f"virtual-patient-{patient_mode}"
+    path = directory / f"{prefix}-{args.agent}-{timestamp}-{uuid4().hex}.json"
     with path.open("x", encoding="utf-8") as output:
         json.dump(result, output, indent=2, ensure_ascii=False, allow_nan=False)
         output.write("\n")

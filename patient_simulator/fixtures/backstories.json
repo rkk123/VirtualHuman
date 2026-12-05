@@ -1,0 +1,161 @@
+{
+  "version": "backstory-v1",
+  "notice": "Fictional life context written for simulation. Not derived from survey responses or any real person; does not change clinical facts.",
+  "backstories": [
+    {
+      "patient_id": "synthetic-dm-003",
+      "version": "backstory-v1",
+      "source": "authored",
+      "generator": "hand-authored for the demo fixture",
+      "fiction_notice": "Fictional life context written for simulation. Not derived from survey responses or any real person; does not change clinical facts.",
+      "summary": "Margaret is 71 and has lived in the same two-bedroom house for almost forty years with her husband, Frank. She sang in the church choir for decades and still goes on Sundays when she can, mostly for the coffee and the people afterwards. Mornings start with the radio and the crossword, which she does in pen and rarely finishes. Her two grandchildren live across town, and her daughter Linda calls most evenings, usually while making dinner. Margaret is the one who keeps the house running: the calendar on the fridge, the birthday cards, the list of who needs what from the store. Since she came home she has been trying to get back to that rhythm, though she tires faster than she would like and naps in the afternoon now. She keeps her discharge papers in a folder on the kitchen table with a pen clipped to it. She is warm and talkative on the phone and tends to tell you a little more than you asked, then apologise for rambling. She does not like to be a bother and will often say she is fine before she has really thought about it. She trusts her regular doctor, who has known her for years, and is more cautious with people she has never met. What she wants most is to feel like herself again and not have Linda worrying about her.",
+      "living_situation": "Lives with her husband Frank in their long-time family home; daughter Linda lives about twenty minutes away.",
+      "household": [
+        {
+          "relation": "husband",
+          "name": "Frank",
+          "lives_with_patient": true,
+          "checks_blood_sugar": true,
+          "notes": "Frank has diabetes too and checks his sugar every morning; he writes his numbers on a pad by the meter."
+        },
+        {
+          "relation": "daughter",
+          "name": "Linda",
+          "lives_with_patient": false,
+          "checks_blood_sugar": false,
+          "notes": "Calls most evenings; works as a school secretary."
+        }
+      ],
+      "routine": "Radio and the crossword with breakfast, a short rest after lunch, phone call with Linda in the evening.",
+      "responsibilities": "Runs the household calendar, cooking and shopping lists; keeps track of family birthdays.",
+      "health_management": "Keeps the discharge papers in a folder on the kitchen table and is still working out the new routine; she sometimes mixes up which paper says what.",
+      "healthcare_experiences": "Has seen the same family doctor for over twenty years and likes that he remembers her grandchildren's names. Felt a bit lost in the hospital with so many new faces.",
+      "communication_style": "Warm, chatty, a little hesitant; fills pauses, apologises for rambling, says 'I'm fine' quickly.",
+      "example_utterances": [
+        "Oh, I don't want to be any trouble.",
+        "Now where did I put that paper...",
+        "Linda would know, she keeps track of all that."
+      ],
+      "priorities": "Feeling like herself again, getting back to Sunday church, not worrying her daughter.",
+      "interests": "Church choir, crosswords, photos of the grandchildren, her tomato plants.",
+      "private_details": [
+        {
+          "text": "Frank had a fall in the spring and gets unsteady on his feet, so Margaret doesn't like leaving him alone in the house for more than an hour.",
+          "private_fact_index": 0
+        }
+      ]
+    },
+    {
+      "patient_id": "synthetic-dm-001",
+      "version": "backstory-v1",
+      "source": "authored",
+      "generator": "hand-authored for the demo fixture",
+      "fiction_notice": "Fictional life context written for simulation. Not derived from survey responses or any real person; does not change clinical facts.",
+      "summary": "Ray is 67 and retired three years ago after a long career repairing city buses. He lives in a ground-floor apartment with his adult son, Marcus, who moved back in last year after a job change. Ray likes things orderly: tools hung on a pegboard, bills paid on the first of the month, coffee at the same diner with two old coworkers every Thursday. He follows baseball closely and keeps the radio on during games even when the TV is on. In the summer he grows tomatoes and peppers in containers on the patio and gives most of them away. He is practical and plain-spoken, and he would rather hear the straight answer than a long explanation. Ray is fairly comfortable with doctors and generally does what they ask, though he will want to know why. He has been more tired than usual since coming home and finds that frustrating, because he is used to fixing things rather than waiting for them to get better. Marcus checks on him in the evenings and the two of them watch games together. Ray's main goal is to get his energy back and be back at Thursday coffee.",
+      "living_situation": "Lives with his adult son Marcus in a ground-floor apartment.",
+      "household": [
+        {
+          "relation": "son",
+          "name": "Marcus",
+          "lives_with_patient": true,
+          "checks_blood_sugar": true,
+          "notes": "Marcus was told he has borderline sugar and checks it a few times a week with his own meter."
+        }
+      ],
+      "routine": "Up early, coffee and the sports page, short walk around the block, games on the radio in the evening.",
+      "responsibilities": "Keeps the apartment tidy, pays the bills, cooks simple dinners for himself and Marcus.",
+      "health_management": "Likes routines and keeps his papers in order; is getting used to the new pills and the blood sugar checks.",
+      "healthcare_experiences": "Mostly good experiences; appreciates doctors who explain things plainly and don't talk down to him.",
+      "communication_style": "Plain-spoken, short answers, wants the straight version; asks 'why' when something seems unnecessary.",
+      "example_utterances": [
+        "Just tell me straight.",
+        "Okay, I can do that.",
+        "What's that for, exactly?"
+      ],
+      "priorities": "Getting his energy back, Thursday coffee with old coworkers, the baseball season.",
+      "interests": "Baseball, container gardening, fixing small appliances for neighbours.",
+      "private_details": [
+        {
+          "text": "Marcus has the car most days for work, and the buses from Ray's street to the clinic need two transfers, so getting to appointments is a real problem.",
+          "private_fact_index": 0
+        }
+      ]
+    },
+    {
+      "patient_id": "synthetic-dm-002",
+      "version": "backstory-v1",
+      "source": "authored",
+      "generator": "hand-authored for the demo fixture",
+      "fiction_notice": "Fictional life context written for simulation. Not derived from survey responses or any real person; does not change clinical facts.",
+      "summary": "Andre is 54 and supervises the loading dock at a regional grocery warehouse, a job he has held for eleven years. He lives with his partner, Dana, in a small house with a garage where he is slowly restoring an old motorcycle. Weekdays start early and are fairly fixed; weekends are for the bike, a podcast, and dinner with Dana's sister's family on Sundays. Andre is direct and keeps conversations short, partly because he is used to quick exchanges at work. He is not hostile, but he has little patience for long scripts or being told the same thing twice. A few years ago a doctor rushed through a visit and dismissed a question he had, and since then he prefers to look things up himself before he trusts advice. He is reasonably comfortable with apps and checks his patient portal now and then. Since coming home he has been more thirsty than usual and wants to get back to work and to normal as fast as possible. Dana is supportive and organised and tends to keep the household calendar. Andre's main priority is not losing ground at work and getting back to his usual routine.",
+      "living_situation": "Lives with his partner Dana in a small house with a garage.",
+      "household": [
+        {
+          "relation": "partner",
+          "name": "Dana",
+          "lives_with_patient": true,
+          "checks_blood_sugar": true,
+          "notes": "Dana has type 2 diabetes as well and checks her sugar most mornings; her meter lives in the kitchen."
+        }
+      ],
+      "routine": "Early start on weekdays, gym twice a week when he can, evenings in the garage with the motorcycle.",
+      "responsibilities": "Supervises a team at the warehouse; handles car and house repairs.",
+      "health_management": "Looks things up himself and prefers short, clear instructions; uses the patient portal occasionally.",
+      "healthcare_experiences": "Once felt brushed off by a rushed doctor and has been a bit guarded since; responds well to people who are straight with him.",
+      "communication_style": "Direct, brief, slightly guarded; dislikes repetition and long explanations.",
+      "example_utterances": [
+        "Yeah, got it.",
+        "What's the short version?",
+        "I already looked that up."
+      ],
+      "priorities": "Getting back to normal at work, keeping things simple, the motorcycle project.",
+      "interests": "Motorcycle restoration, true-crime podcasts, Sunday dinners with family.",
+      "private_details": [
+        {
+          "text": "Andre's warehouse schedule is fixed and taking time off during clinic hours means unpaid hours, which he can't really afford right now.",
+          "private_fact_index": 0
+        }
+      ]
+    },
+    {
+      "patient_id": "patient_003",
+      "version": "backstory-v1",
+      "source": "authored",
+      "generator": "hand-authored for the team's clinical-trial scenario",
+      "fiction_notice": "Fictional life context written for simulation. Not derived from survey responses or any real person; does not change clinical facts.",
+      "summary": "Maria is 63 and retired last year after twenty-two years running the cafeteria at an elementary school. She lives on her own in a small apartment with a balcony full of herbs and tomato plants, and her daughter Rosa lives about fifteen minutes away. Most weekday mornings start with coffee and a call to her sister in San Antonio. Saturdays are for her grandson's soccer games, which she would not miss, and Sunday dinners usually happen at Rosa's. She has managed her diabetes for about eight years with the help of a clinic nurse she likes and trusts, and she keeps a small notebook where she writes down questions before appointments. When the nurse mentioned a diabetes study at a routine visit, Maria said she was interested; she likes the idea of helping other people with the same condition, and she is curious about what it involves. She is polite and warm on the phone, but indirect about things that feel awkward to say, especially money, and she tends to say a time is 'hard' rather than explain why. She does not like to be rushed and appreciates people who give her time to decide. Right now her priorities are staying well, keeping her independence, and not becoming a burden on Rosa.",
+      "living_situation": "Lives alone in a small apartment; her daughter Rosa lives about fifteen minutes away.",
+      "household": [
+        {
+          "relation": "daughter",
+          "name": "Rosa",
+          "lives_with_patient": false,
+          "checks_blood_sugar": false,
+          "notes": "Works at a bank branch; they have dinner together on Sundays."
+        }
+      ],
+      "routine": "Coffee and a call with her sister in the morning, tends her balcony plants, cooks for the week on Sundays.",
+      "responsibilities": "Runs her own household; helps with her grandson after school on Fridays.",
+      "health_management": "Has managed her diabetes for about eight years with her clinic nurse; writes questions in a small notebook before visits.",
+      "healthcare_experiences": "Good experiences with her clinic nurse, who explains things patiently. She is curious about research but has never taken part in a study.",
+      "communication_style": "Polite, warm, a little indirect about awkward topics; says something is 'hard' rather than explaining; needs time to decide.",
+      "example_utterances": [
+        "I'd like to help if I can.",
+        "Let me think about it a little.",
+        "That sounds nice, but I'm not sure yet."
+      ],
+      "priorities": "Staying well, keeping her independence, not becoming a burden on her daughter.",
+      "interests": "Balcony gardening, her grandson's soccer games, cooking, calls with her sister.",
+      "private_details": [
+        {
+          "text": "Maria never learned to drive, and Rosa can only take her places on weekends because of her job, so weekday visits are hard to get to.",
+          "private_fact_index": 0
+        },
+        {
+          "text": "Since retiring, Maria lives on a fixed income and is afraid study visits might come with costs her insurance won't pay for.",
+          "private_fact_index": 1
+        }
+      ]
+    }
+  ]
+}

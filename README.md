@@ -6,7 +6,7 @@ The demo compares two scripted diabetes clinical trial outreach agents using Mar
 
 ## Run locally
 
-Use Python 3.9 or newer. The mock path uses the standard library and requires no credentials. If your system uses `python3`, substitute it for `python` below.
+The original deterministic mock uses Python 3.9 or newer and the standard library. If your system uses `python3`, substitute it for `python` below.
 
 ```bash
 python run_simulation.py --mock --agent basic
@@ -16,7 +16,32 @@ python -m unittest discover -s tests -v
 
 Each command prints the mock conversation and evidence-based evaluation, then writes a uniquely named JSON artifact under `results/`. Each exchange contains an agent message and a patient reply, with UTC timestamps. The loop records the terminal patient reply and stops without requesting another agent message. Artifacts contain private patient debug in a separate `private` field. Use only the `transcript` field when sharing conversation text.
 
-The evaluator reports `met`, `not_met`, or `unknown` with transcript quotes where supported. A detected critical safety or consent failure takes precedence over the overall result. Deterministic checks recognize scripted Maria dialogue and selected high-risk phrases. Synthetic evaluations demonstrate prototype behavior and do not establish clinical efficacy.
+The evaluator reports `met`, `not_met`, or `unknown` with transcript quotes where supported. A detected critical safety or consent failure takes precedence over the overall result. The dialogue checks are heuristics for this clinical trial demo. Synthetic evaluations demonstrate prototype behavior and do not establish clinical efficacy.
+
+## Run with the integrated virtual patient
+
+Use Python 3.11 or newer for the combined test suite.
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pytest tests -q
+```
+
+```bash
+python run_simulation.py --patient-id patient_003 --scenario-id trial_transportation_barrier --agent basic --seed 42
+python run_simulation.py --patient-id patient_003 --scenario-id trial_transportation_barrier --agent improved --seed 42
+python run_simulation.py --patient-id patient_003 --scenario-id trial_transportation_barrier --agent improved --seed 42 --voice
+```
+
+The integrated patient uses seeded behavior and credential-free templates by default. Both outreach agents are still scripted. The runner stops at six exchanges if the patient session remains open. Run metadata identifies the patient simulator and requested generation mode. The private per-turn debug records the actual generation mode, including any LLM fallback.
+
+The evaluator uses the scenario rubric for known barriers and private simulator disclosure labels to identify which patient replies revealed them. It looks for a subsequent acknowledgment or follow-up question to credit recognition, and a barrier-specific coordinator offer to credit assistance. An accepted referral can establish a next step for a disclosed barrier. It does not establish that the barrier was resolved.
+
+For optional LLM wording, install `anthropic`, configure credentials for its SDK, and set `PATIENT_SIM_MODE=llm` in the process environment. See the patient simulator configuration for model and fallback details. [Patient simulator handoff](patient_simulator/README.md)
+
+`population/` generates profiles and maintains the stochastic behavior policy. Raw survey data and generated profiles are excluded from version control. The bundled fixtures let you run the demo without either. [Population guide](population/README.md)
 
 ## macOS audio playback
 
@@ -63,4 +88,4 @@ The evaluator resolves zero-based transcript indices to verbatim quotes, treats 
 
 ## Integration
 
-Svetlana's package can be passed as the patient module once it provides `start_patient_session`, `patient_reply`, and `end_patient_session`. The reply uses an utterance string, an ended flag, and JSON-compatible debug data. Elsa's connector will need `start()` to return the initial outreach, `send_message(message)` to return the next agent utterance, and `close()` to release resources. Live integration depends on confirming the ElevenLabs session and message interface and agreeing on the Studio integration.
+The simulation runner accepts either patient module through the same `start_patient_session`, `patient_reply`, and `end_patient_session` interface. Elsa's connector will need `start()` to return the initial outreach, `send_message(message)` to return the next agent utterance, and `close()` to release resources. Live integration depends on confirming the ElevenLabs session and message interface and agreeing on the Studio integration.
