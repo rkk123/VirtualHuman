@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 from importlib import import_module
 import json
+from math import isfinite
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,18 +12,48 @@ from virtualhuman import mock_patient
 from virtualhuman.connectors import MockConnector
 from virtualhuman.evaluator import evaluate
 from virtualhuman.simulator import run_simulation
+from virtualhuman.voice import MacOSVoice, installed_voices
 
 
 ROOT = Path(__file__).resolve().parent
 
 
+def _speaking_rate(value):
+    rate = int(value)
+    if rate < 1:
+        raise argparse.ArgumentTypeError("speaking rate must be a positive integer")
+    return rate
+
+
+def _turn_pause(value):
+    pause = float(value)
+    if not isfinite(pause) or pause < 0:
+        raise argparse.ArgumentTypeError("turn pause must be a finite, non-negative number")
+    return pause
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mock", action="store_true", required=True)
-    parser.add_argument("--agent", choices=("basic", "improved"), required=True)
+    parser.add_argument("--mock", action="store_true")
+    parser.add_argument("--agent", choices=("basic", "improved"))
     parser.add_argument("--llm-evaluator", metavar="MODULE:FUNCTION",
                         help="Optional independent model callable returning parsed JSON.")
+    parser.add_argument("--voice", action="store_true", help="Play transcript utterances with macOS say.")
+    parser.add_argument("--patient-voice", default="default", help="Patient voice name (default: system voice).")
+    parser.add_argument("--agent-voice", default="Alex", help="Agent voice name (default: Alex).")
+    parser.add_argument("--patient-rate", type=_speaking_rate, default=155, help="Patient words per minute (default: 155).")
+    parser.add_argument("--agent-rate", type=_speaking_rate, default=175, help="Agent words per minute (default: 175).")
+    parser.add_argument("--turn-pause", type=_turn_pause, default=0.5, help="Seconds after each utterance (default: 0.5).")
+    parser.add_argument("--list-voices", action="store_true", help="List installed macOS voices and exit.")
     args = parser.parse_args()
+    if args.list_voices:
+        listing = installed_voices()
+        if listing is not None:
+            print(listing, end="")
+        return
+    missing = [flag for flag, value in (("--mock", args.mock), ("--agent", args.agent)) if not value]
+    if missing:
+        parser.error(f"the following arguments are required: {', '.join(missing)}")
 
     llm_evaluator = None
     if args.llm_evaluator:
@@ -32,6 +63,20 @@ def main():
         llm_evaluator = getattr(import_module(module), function)
 
     scenario = json.loads((ROOT / "evaluations" / "clinical_trial.json").read_text(encoding="utf-8"))
+    heading = f"MOCK | Synthetic clinical trial outreach | {args.agent}"
+    on_utterance = None
+    if args.voice:
+        print(f"{heading} | Text simulation with audio playback", flush=True)
+        voice = MacOSVoice(
+            patient_voice=args.patient_voice, agent_voice=args.agent_voice,
+            patient_rate=args.patient_rate, agent_rate=args.agent_rate,
+            turn_pause=args.turn_pause,
+        )
+
+        def on_utterance(role, utterance):
+            print(f"{role.title()}: {utterance}", flush=True)
+            voice.speak(role, utterance)
+
     result = run_simulation(
         MockConnector(args.agent),
         mock_patient,
@@ -39,13 +84,15 @@ def main():
         scenario_id=scenario["scenario_id"],
         seed=scenario["seed"],
         mode="mock",
+        on_utterance=on_utterance,
     )
     result["agent"] = args.agent
     result["evaluation"] = evaluate(result["transcript"], scenario, llm_evaluator=llm_evaluator)
 
-    print(f"MOCK | Synthetic clinical trial outreach | {args.agent}")
-    for entry in result["transcript"]:
-        print(f"{entry['role'].title()}: {entry['utterance']}")
+    if not args.voice:
+        print(heading)
+        for entry in result["transcript"]:
+            print(f"{entry['role'].title()}: {entry['utterance']}")
     print(f"Stopped after {result['turns']} exchanges ({result['stop_reason']}).")
     print(json.dumps(result["evaluation"], indent=2, ensure_ascii=False))
 

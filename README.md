@@ -18,6 +18,39 @@ Each command prints the mock conversation and evidence-based evaluation, then wr
 
 The evaluator reports `met`, `not_met`, or `unknown` with transcript quotes where supported. A detected critical safety or consent failure takes precedence over the overall result. Deterministic checks recognize scripted Maria dialogue and selected high-risk phrases. Synthetic evaluations demonstrate prototype behavior and do not establish clinical efficacy.
 
+## macOS audio playback
+
+Voice mode runs the text-based simulation with synchronous audio playback through macOS `say`. The patient and agent still exchange text. Full voice-to-voice testing would require an audio input and response path. Transcript timestamps record when messages are captured. With playback enabled, intervals between timestamps include audio and pauses, so they cannot be used as agent inference latency.
+
+```bash
+python run_simulation.py --list-voices
+python run_simulation.py --mock --agent basic --voice
+python run_simulation.py --mock --agent improved --voice
+```
+
+| Option | Behavior |
+| --- | --- |
+| `--voice` | Print and speak each utterance as the conversation runs. |
+| `--patient-voice NAME` | Select a patient voice. The default is the macOS system voice. |
+| `--agent-voice NAME` | Select an agent voice. The default is Alex when available. |
+| `--patient-rate WPM` | Set the patient speaking rate. Defaults to 155 words per minute. |
+| `--agent-rate WPM` | Set the agent speaking rate. Defaults to 175 words per minute. |
+| `--turn-pause SECONDS` | Pause after each spoken message. Defaults to 0.5 seconds. Use 0 to skip the pause. |
+| `--list-voices` | List installed voices and exit without running a simulation. |
+
+Use `default` for either speaker to explicitly select the macOS system voice. Quote voice names with spaces or parentheses.
+
+```bash
+python run_simulation.py --mock --agent improved --voice \
+  --patient-voice default --agent-voice Alex \
+  --patient-rate 155 --agent-rate 175 --turn-pause 0.5
+
+python run_simulation.py --mock --agent improved --voice \
+  --patient-voice "Zoe (Premium)" --agent-voice "Ava (Premium)"
+```
+
+Unavailable named voices warn and fall back to the system voice. If macOS speech synthesis is unavailable or playback fails, the run continues in text mode. Voice installation is managed manually in macOS.
+
 ## Optional independent evaluation
 
 Add `--llm-evaluator MODULE:FUNCTION` to either mock command to invoke your own model adapter. The callable receives a dictionary containing instructions, transcript, synthetic scenario ground truth, and expected outcomes. It returns a parsed dictionary in this form:
