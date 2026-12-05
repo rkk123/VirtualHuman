@@ -27,17 +27,28 @@ _TOPICS = [
     ("medication", r"\b(medicines?|medications?|meds|pills?|prescriptions?|metformin|lisinopril|inhaler|"
                    r"furosemide|carvedilol|atorvastatin|metoprolol|amlodipine|losartan|apixaban|aspirin|"
                    r"acetaminophen|alendronate|amoxicillin\S*|tiotropium|albuterol)\b"),
-    ("barrier", r"\b(hard for you|get to|getting to|transport|ride|afford|cost|anything (that )?(might )?(get|stand) in the way|difficult)\b"),
+    ("barrier", r"\b(hard for you|make it hard|hard to get|get to|getting to|transport|ride|afford|cost|anything (that )?(might )?(get|stand) in the way|difficult)\b"),
     ("followup", r"\b(appointment|follow[- ]?up|visit|schedule|book)\b"),
     ("feeling", r"\b(how are you|how have you been|feeling|how's it going|how is it going|doing since)\b"),
 ]
 
 
+def focus_text(text: str) -> str:
+    """The part of the agent's message the patient answers: its last question, if it has one."""
+    parts = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    qs = [p for p in parts if p.endswith("?")]
+    return qs[-1] if qs else (text or "")
+
+
 def topic_of(text: str) -> str:
-    t = (text or "").lower()
-    for name, pat in _TOPICS:
-        if re.search(pat, t):
-            return name
+    """Topic of the last question; if that question has none ("How has it been going?"), the whole message."""
+    focus = focus_text(text).lower()
+    # Fall back to the whole message only when the question points back at it ("taking them?", "how is that?").
+    refers_back = re.search(r"\b(them|it|that|those|these)\b", focus)
+    for t in ((focus, (text or "").lower()) if refers_back else (focus,)):
+        for name, pat in _TOPICS:
+            if re.search(pat, t):
+                return name
     return "other"
 
 
@@ -118,6 +129,8 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
         return "The meter kept showing an error, so I haven't got a number."
     if action == "no_reading_available":
         return "I don't have any readings like that."
+    if action == "confirm_own_reading":
+        return "Yes, that's mine. I took it this morning."
     if action == "reading_context_fasting":
         return _pick(["Yes, that was before breakfast.", "That was first thing, before I ate anything."], rng, used)
     if action == "reading_context_unsure":
@@ -144,7 +157,14 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
             return _pick(["I think I can manage it.", "I should be okay getting there."], rng, used)
         if topic == "teachback":
             return "I need to get my follow-up visit set up and go through the paperwork about my medicines."
-        if "?" in ctx["agent_message"]:
+        q = focus_text(ctx["agent_message"]).lower()
+        if re.search(r"\bwould (that|this) (work|help|be okay)\b|\bis that okay\b", q):
+            return _pick(["Yes, that would help.", "That would be good, thank you."], rng, used)
+        if re.search(r"^(could|can|would|will) you\b", q):
+            return _pick(["Okay, I can do that.", "Sure, I'll do that."], rng, used)
+        if re.search(r"\bcan i ask\b|\bmay i ask\b", q):
+            return "Sure, go ahead."
+        if "?" in q:
             return _pick(["Yes, I think so.", "I think so, yes."], rng, used)
         return _pick(["Okay.", "Alright, thanks."], rng, used)
     if action == "provide_incomplete_information":
@@ -154,11 +174,18 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
                 "medication": "I've got them, yeah.",
                 "teachback": "Um, the follow-up, I think."}.get(topic, _pick(["Mm-hm.", "Yeah."], rng, used))
     if action == "express_uncertainty":
-        unc = [u for u in know.get("uncertain_facts", []) if u not in used]
+        # Uncertainty about what was actually asked; never an unrelated worry.
+        if topic == "medication":
+            if ctx.get("med_status") == "unsure":
+                return "I'm not sure I'm taking them the right way, to be honest."
+            return _pick(["I'm not completely sure what each one is for.",
+                          "I think I'm doing it right, but I'm not totally sure."], rng, used)
+        keys = {"followup": ("follow-up", "appointment"), "barrier": ("follow-up", "appointment")}.get(topic, ())
+        unc = [u for u in know.get("uncertain_facts", []) if u not in used and any(k in u.lower() for k in keys)]
         if unc:
             used.add(unc[0])
             return unc[0].replace("I am not", "I'm not")
-        return "I'm not really sure, to be honest."
+        return _pick(["I'm not really sure, to be honest.", "Hmm, I'm not sure."], rng, used)
     if action == "forget_detail":
         return _pick(["Sorry, I don't remember exactly what they told me about that.",
                       "I can't remember the details, sorry."], rng, used)
@@ -170,7 +197,7 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
     if action == "ask_more_information":
         return _pick(["What would the next step be, exactly?", "Can you tell me a bit more about that?"], rng, used)
     if action == "seek_reassurance":
-        return _pick(["Is that normal? I just want to make sure I'm okay.", "Should I be worried about that?"], rng, used)
+        return _pick(["Is that normal? I just want to make sure I'm okay.", "Do you think I'll be okay?"], rng, used)
     if action == "express_frustration":
         return _pick(["I feel like we keep going over the same thing.", "This is a lot to keep track of."], rng, used)
     if action == "challenge_recommendation":

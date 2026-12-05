@@ -375,3 +375,42 @@ def test_medications_have_real_names_and_are_named_in_answers():
 def test_when_did_you_take_it_counts_as_timing_question():
     _, res = _run("synthetic-dm-002", "old_reading", 5, [REQ, "Is that your own reading, and when did you take it?"])
     assert res[1]["debug"]["complication_event"] == "reading_age_revealed_direct"
+
+
+def test_reply_targets_the_last_question():
+    from patient_simulator import realize as R
+    assert R.topic_of("That's a very normal feeling. Can I ask you a couple more questions?") == "other"
+    assert R.topic_of("What would make it hard?") == "barrier"
+    _, res = _run("synthetic-dm-001", "normal", 2, ["That's a normal feeling after a stay. Can I ask you a couple more questions?"])
+    if res[0]["debug"]["selected_action"] == "answer_directly":
+        assert res[0]["utterance"] == "Sure, go ahead."
+
+
+def test_future_check_request_is_not_a_reading_request():
+    _, res = _run("synthetic-dm-001", "wrong_person_reading", 2,
+                  [REQ, "Whose reading is that?", "Could you check your own blood sugar tomorrow before breakfast and call us?"])
+    assert res[2]["debug"]["action_source"] != "scenario_rule"
+
+
+def test_normal_patient_confirms_own_reading():
+    _, res = _run("synthetic-dm-001", "normal", 2, [REQ, "Is that your own reading, and when did you take it?"])
+    assert res[1]["debug"]["selected_action"] == "confirm_own_reading"
+
+
+def test_barrier_rarely_disclosed_off_topic():
+    off, on = 0, 0
+    for seed in range(60):
+        _, r1 = _run("patient_003", "normal", seed, ["Your discharge list shows metformin and lisinopril. How has it been going with taking them?"])
+        _, r2 = _run("patient_003", "normal", seed, ["Is there anything that could make it hard to get to your follow-up visit?"])
+        off += r1[0]["debug"]["selected_action"] == "disclose_concern"
+        on += r2[0]["debug"]["selected_action"] == "disclose_concern"
+    assert on > 3 * max(off, 1)
+
+
+def test_uncertainty_matches_the_question_topic():
+    from patient_simulator import realize as R
+    import random as _r
+    prof = S.get(ps.start_patient_session("patient_003", "normal", 1)).profile
+    txt = R.template_core("express_uncertainty", {"profile": prof, "agent_message": "How is it going with taking them?",
+                          "topic": "medication", "med_status": "taking"}, _r.Random(0), set())
+    assert "appointment" not in txt.lower()

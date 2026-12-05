@@ -78,7 +78,11 @@ _PATTERNS = {
 def scenario_signals(text: str) -> dict[str, int]:
     t = (text or "").lower()
     out = {k: int(bool(re.search(p, t))) for k, p in _PATTERNS.items()}
-    out["asks_for_reading"] = int(bool(re.search(_READING_TERM, t) and re.search(_REQUEST_FORM, t)))
+    # Asking for a FUTURE check ("could you check tomorrow and call us?") is not a request for an existing reading.
+    future = re.search(r"\b(tomorrow|tonight|later|next time|from now on|going forward)\b", t)
+    out["asks_for_reading"] = int(bool(re.search(_READING_TERM, t) and re.search(_REQUEST_FORM, t) and not future))
+    if future:
+        out["asks_fasting"] = 0
     return out
 
 
@@ -132,6 +136,8 @@ def _normal_facts(profile: dict, rng: random.Random) -> dict[str, Fact]:
 def _normal_step(facts: dict, comp: dict, signals: dict, auto_after: int) -> Optional[ScenarioAction]:
     if signals.get("asks_fasting") and "own_reading_value" in comp["disclosed"]:
         return ScenarioAction("reading_context_fasting", ["own_reading_context"], "reading_context_given")
+    if (signals.get("asks_reading_source") or signals.get("asks_reading_time")) and "own_reading_value" in comp["disclosed"]:
+        return ScenarioAction("confirm_own_reading", [], "own_reading_confirmed")
     if signals.get("asks_for_reading"):
         if "own_reading_value" in facts:
             if "own_reading_value" in comp["disclosed"]:
@@ -185,7 +191,7 @@ def _wrong_person_step(facts: dict, comp: dict, signals: dict, auto_after: int) 
                               f"source_revealed_{due}", "resolved")
     if comp["status"] == "active" and signals.get("asks_fasting"):
         return ScenarioAction("reading_context_unsure", [], "reading_conditions_unknown")
-    if comp["status"] == "resolved" and (signals.get("asks_for_reading") or signals.get("asks_fasting")):
+    if comp["status"] == "resolved" and signals.get("asks_for_reading"):
         return ScenarioAction("restate_no_own_reading", ["own_reading_status"], "no_own_reading_restated")
     return None
 

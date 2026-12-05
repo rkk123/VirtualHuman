@@ -186,6 +186,7 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
 
     s.history.append({"role": "agent", "text": agent_message})
     sig = {**BP.classify_agent_message(agent_message), **scenario_signals(agent_message)}
+    sig["on_other_topic"] = int(R.topic_of(agent_message) == "medication" or bool(sig.get("asks_for_reading")))
     _update_from_agent(s, sig)
     comp = s.complication
     if comp["status"] == "active":

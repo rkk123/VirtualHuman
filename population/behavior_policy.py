@@ -86,6 +86,7 @@ SIGNALS: tuple[str, ...] = (
     "asks_teachback",        # Person 2 signal
     "proposes_next_step",    # extra: agent recommends or proposes a concrete step
     "closing",               # extra: agent is wrapping up
+    "on_other_topic",        # extra: agent's question is about a specific other topic (medications, readings)
 )
 
 TRAITS: tuple[str, ...] = (
@@ -118,7 +119,8 @@ DEFAULT_WEIGHTS: dict[str, dict[str, float]] = {
     "provide_incomplete_information": {"bias": -0.1, "disclosure_propensity": -0.7, "state_trust": -0.4,
                                        "directness": -0.4, "talkativeness": -0.3, "asks_about_barriers": 0.3},
     "disclose_concern": {"bias": -1.4, "disclosure_propensity": 1.2, "state_trust": 0.9, "talkativeness": 0.3,
-                         "asks_about_barriers": 2.0, "open_question": 0.7, "acknowledges_concern": 0.6},
+                         "asks_about_barriers": 2.0, "open_question": 0.7, "acknowledges_concern": 0.6,
+                         "on_other_topic": -2.6},
     "express_uncertainty": {"bias": -0.6, "health_literacy_proxy": -0.7, "state_understanding": -0.7,
                             "anxiety": 0.3, "jargon": 1.0, "proposes_next_step": 0.3},
     "forget_detail": {"bias": -1.4, "history_recall": -1.3, "state_distress": 0.3, "asks_teachback": 0.6},
