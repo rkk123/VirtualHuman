@@ -187,7 +187,7 @@ class HeuristicActionModel:
 _SIGNAL_PATTERNS = {
     "open_question": r"\b(how|what|tell me|describe|walk me through)\b[^?]*\?",
     "asks_about_barriers": r"\b(barrier|get to|getting to|transport|ride|afford|cost|schedul|hard for you|"
-                           r"make it to|make it hard|hard to get|stop you (from )?getting|anything (that )?(might )?(get|stand) in the way|difficult)\b",
+                           r"make it to|make it hard|hard to get|stop you (from )?getting|anything( at all)? (that )?(might |could )?(get|stand) in the way|difficult)\b",
     "checks_understanding": r"\b(does that make sense|do you understand|is that clear|any questions)\b",
     "acknowledges_concern": r"\b(i understand|that sounds|it sounds like|i hear you|thank you for (telling|sharing)|"
                             r"that must be|i'm sorry)\b",
@@ -320,8 +320,14 @@ def action_distribution(
     agent_message: str, signals: Optional[Mapping[str, int]] = None,
     conversational: Optional[Mapping[str, Optional[float]]] = None,
     config: PolicyConfig = PolicyConfig(), model: Optional[ActionModel] = None,
+    allowed_actions: Optional[set] = None, logit_offsets: Optional[Mapping[str, float]] = None,
 ) -> tuple[dict[str, float], dict[str, Any]]:
-    """Deterministic part: exact probability distribution plus context (no sampling)."""
+    """Deterministic part: exact probability distribution plus context (no sampling).
+
+    allowed_actions: optional caller mask (e.g. replies that fit the kind of agent turn); intersected
+                     with the hard eligibility rules. If nothing survives, answer_directly is used.
+    logit_offsets:   optional per-action additions to the logits (caller-side coherence adjustments).
+    """
     signal_source = "provided"
     if signals is None:
         signals = classify_agent_message(agent_message)
@@ -329,7 +335,14 @@ def action_distribution(
     feats, assumptions = build_features(profile, state, signals, conversational, history)
     model = model or HeuristicActionModel(config.weights)
     logits = model.action_logits(feats)
+    for a, off in (logit_offsets or {}).items():
+        if a in logits:
+            logits[a] += off
     elig = eligibility(profile, state, signals, history, config)
+    if allowed_actions is not None:
+        elig = {a: elig[a] and a in allowed_actions for a in ACTIONS}
+        if not any(elig.values()):
+            elig["answer_directly"] = True
     dist = _softmax(logits, elig, config.temperature)
     return dist, {"signals": dict(signals), "signal_source": signal_source, "assumptions": assumptions,
                   "eligible": [a for a in ACTIONS if elig[a]]}
@@ -340,9 +353,11 @@ def decide(
     agent_message: str, rng: Any, signals: Optional[Mapping[str, int]] = None,
     conversational: Optional[Mapping[str, Optional[float]]] = None,
     config: PolicyConfig = PolicyConfig(), model: Optional[ActionModel] = None,
+    allowed_actions: Optional[set] = None, logit_offsets: Optional[Mapping[str, float]] = None,
 ) -> PolicyDecision:
     """Return the full distribution and one sampled action. Does not mutate `state` or `profile`."""
-    dist, ctx = action_distribution(profile, state, history, agent_message, signals, conversational, config, model)
+    dist, ctx = action_distribution(profile, state, history, agent_message, signals, conversational, config, model,
+                                    allowed_actions, logit_offsets)
     action = _sample(dist, rng)
     target = None
     if action == "disclose_concern":

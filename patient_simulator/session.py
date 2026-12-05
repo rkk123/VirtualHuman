@@ -72,6 +72,7 @@ class PatientSession:
     patient_turns: int = 0
     last_patient_action: Optional[str] = None
     med_status: str = "taking"           # session-level authored fact: "taking" | "unsure"
+    plan: list = field(default_factory=list)   # what the patient took away from the call (for teach-back)
 
 
 _sessions: dict[str, PatientSession] = {}
@@ -177,6 +178,33 @@ def _withheld_markers(s: PatientSession, released_ids: set[str]) -> list[str]:
     return markers
 
 
+def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_up: Optional[str] = None):
+    """Sample a policy action restricted to replies that fit the kind of agent turn.
+
+    Coherence rules (AUTHORED): interruptions (tangent, distraction, asking for a human, frustration,
+    hanging up) get -1.0 on their logit; a non-answer action is never repeated on consecutive turns.
+    """
+    msg = follow_up if follow_up is not None else agent_message
+    offsets = {a: -1.0 for a in R.INTERRUPTIONS}
+    allowed = set(R.ALLOWED_BY_ACT.get(act, R.ALLOWED_BY_ACT["question"]))
+    if act == "question" and R.topic_of(msg) != "feeling":
+        allowed.discard("seek_reassurance")   # worry fits "how are you", not other questions
+    if act == "question" and R.topic_of(msg) not in ("medication", "followup", "teachback"):
+        allowed.discard("forget_detail")      # forgetting fits questions about details from the hospital stay
+    if s.last_patient_action and (s.last_patient_action not in R.ANSWERS or s.last_patient_action == "ask_clarification"):
+        offsets[s.last_patient_action] = offsets.get(s.last_patient_action, 0.0) - 6.0
+    # Each interruption at most once per call (in practice): earlier use makes it very unlikely.
+    used_before = {t.get("action") for t in s.history if t.get("role") == "patient"} | \
+                  {t.get("secondary_action") for t in s.history if t.get("role") == "patient"}
+    for a in R.INTERRUPTIONS & used_before:
+        offsets[a] = offsets.get(a, 0.0) - 6.0
+    state_for_policy = {**s.state, "disclosed_facts": list(s.state["disclosed_facts"])}
+    return BP.decide(s.profile, state_for_policy, s.history[:-1], msg, s.rng, signals=sig,
+                     conversational=s.conversational,
+                     config=BP.PolicyConfig(temperature=s.config.policy_temperature),
+                     allowed_actions=allowed, logit_offsets=offsets)
+
+
 def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     s = get(session_id)
     if s.ended:
@@ -186,7 +214,8 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
 
     s.history.append({"role": "agent", "text": agent_message})
     sig = {**BP.classify_agent_message(agent_message), **scenario_signals(agent_message)}
-    sig["on_other_topic"] = int(R.topic_of(agent_message) == "medication" or bool(sig.get("asks_for_reading")))
+    sig["on_other_topic"] = int(R.topic_of(agent_message) in ("medication", "feeling") or bool(sig.get("asks_for_reading")))
+    act = "closing" if sig.get("closing") else R.act_of(agent_message)
     _update_from_agent(s, sig)
     comp = s.complication
     if comp["status"] == "active":
@@ -216,20 +245,14 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     elif sig.get("closing"):
         action, action_source, engine_action = "end_conversation", "closing_rule", "end"
     else:
-        state_for_policy = {**s.state, "disclosed_facts": list(s.state["disclosed_facts"])}
-        dec = BP.decide(s.profile, state_for_policy, s.history[:-1], agent_message, s.rng, signals=sig,
-                        conversational=s.conversational,
-                        config=BP.PolicyConfig(temperature=s.config.policy_temperature))
+        dec = _policy(s, sig, agent_message, act)
         action, engine_action, target_fact = dec.action, dec.engine_action, dec.target_fact
         policy_top = {a: round(p, 3) for a, p in sorted(dec.distribution.items(), key=lambda x: -x[1])[:3]}
 
     # Automatic (not directly asked) reveals are added before a normal reply to what the agent actually said.
     secondary = None
     if sa and sa.event.endswith("_auto") and not sig.get("closing"):
-        state_for_policy = {**s.state, "disclosed_facts": list(s.state["disclosed_facts"])}
-        dec = BP.decide(s.profile, state_for_policy, s.history[:-1], agent_message, s.rng, signals=sig,
-                        conversational=s.conversational,
-                        config=BP.PolicyConfig(temperature=s.config.policy_temperature))
+        dec = _policy(s, sig, "", "question" if act in ("statement", "permission") else act, follow_up=agent_message)
         if dec.action != "end_conversation":
             secondary = dec.action
             target_fact = dec.target_fact
@@ -246,7 +269,9 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
 
     # 5. realize
     ctx = {"profile": s.profile, "agent_message": agent_message, "topic": R.topic_of(agent_message),
-           "fact": target_fact, "released": released, "conv": s.conversational, "med_status": s.med_status}
+           "fact": target_fact, "released": released, "conv": s.conversational, "med_status": s.med_status,
+           "act": act, "plan": list(s.plan), "signals": sig,
+           "barrier_disclosed": bool(s.state["disclosed_facts"])}
     draft = R.persona_wrap(R.template_core(action, ctx, s.rng, s.used_phrases), action, ctx,
                            s.conversational, s.rng, s.used_phrases)
     if close_after:
@@ -276,6 +301,16 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
     comp["disclosed"] = [i for i in s.disclosed_fact_ids if i in s.facts]
     if target_fact and target_fact not in s.state["disclosed_facts"]:
         s.state["disclosed_facts"].append(target_fact)
+    # Plan memory: agent promises are heard; requests/offers count once the patient agrees.
+    agreed = act in ("request", "offer") and (action == "answer_directly" or
+                                               (act == "request" and action == "provide_incomplete_information"))
+    for item in R.plan_items_from(agent_message):
+        own_task = item.startswith("I'll check")           # needs the patient's agreement
+        background = item.startswith("I'll go to my")      # already planned; just heard
+        if item in s.plan:
+            continue
+        if background or (own_task and agreed) or (not own_task and (act != "offer" or agreed)):
+            s.plan.append(item)
     _update_from_patient(s, action)
     if secondary:
         _update_from_patient(s, secondary)
@@ -306,6 +341,7 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
         "generation_mode": mode,
         "state_after": copy.deepcopy(s.state),
         "signals": sorted(k for k, v in sig.items() if v),
+        "dialogue_act": act,
         "end_reason": s.end_reason,
         "policy_version": BP.POLICY_VERSION,
     }

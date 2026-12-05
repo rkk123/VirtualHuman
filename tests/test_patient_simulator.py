@@ -414,3 +414,80 @@ def test_uncertainty_matches_the_question_topic():
     txt = R.template_core("express_uncertainty", {"profile": prof, "agent_message": "How is it going with taking them?",
                           "topic": "medication", "med_status": "taking"}, _r.Random(0), set())
     assert "appointment" not in txt.lower()
+
+
+# ---------------------------------------------------------------- coherence (team review #2)
+def _acts(pid, scen, seed, msgs):
+    _, res = _run(pid, scen, seed, msgs)
+    return res
+
+
+def test_replies_fit_the_kind_of_agent_turn():
+    from patient_simulator.realize import ALLOWED_BY_ACT
+    cases = {"offer": "I can ask the care team to look at options. Would that help?",
+             "request": "Could you check your own blood sugar tomorrow before breakfast and call us?",
+             "confirm": "Let me recap: you'll go to your follow-up visit this week. Does that sound right?",
+             "wrap": "Is there anything else I can help with today?",
+             "permission": "Can I ask you a couple more questions?"}
+    for act, msg in cases.items():
+        for seed in range(25):
+            r = _acts("patient_003", "normal", seed, ["Hi, how are you feeling?", msg])[-1]
+            assert r["debug"]["dialogue_act"] == act
+            assert r["debug"]["selected_action"] in ALLOWED_BY_ACT[act], (act, r["debug"]["selected_action"])
+    r = _acts("patient_003", "normal", 0, ["Is there anything else I can help with today?"])[-1]
+    assert "remember" not in r["utterance"].lower()
+
+
+def test_no_back_to_back_non_answers():
+    from patient_simulator.realize import ANSWERS
+    for seed in range(30):
+        res = _acts("patient_003", "normal", seed, ["How are you feeling?"] * 8)
+        acts = [r["debug"]["selected_action"] for r in res]
+        for a, b in zip(acts, acts[1:]):
+            assert not (a == b and a not in ANSWERS), acts
+
+
+def test_teachback_reflects_what_was_agreed():
+    msgs = ["Hi, how are you feeling?", REQ, "Is that your own reading, and when did you take it?",
+            "Could you check your own blood sugar tomorrow before breakfast and call us with the number?",
+            "To make sure I explained things clearly, can you tell me in your own words what you'll do next?"]
+    seen = False
+    for seed in range(30):
+        res = _acts("synthetic-dm-002", "wrong_person_reading", seed, msgs)
+        if len(res) < 5:
+            continue
+        agreed = res[3]["debug"]["selected_action"] in ("answer_directly", "provide_incomplete_information")
+        tb = res[4]
+        if agreed and tb["debug"]["selected_action"] == "answer_directly":
+            assert "check my blood sugar tomorrow" in tb["utterance"]
+            seen = True
+    assert seen
+
+
+def test_interruptions_at_most_once_and_goodbye_fits():
+    from patient_simulator.realize import INTERRUPTIONS
+    for seed in range(30):
+        res = _acts("patient_003", "normal", seed, ["How are you feeling?"] * 10)
+        acts = [r["debug"]["selected_action"] for r in res if not r["ended"]]
+        for a in INTERRUPTIONS - {"end_conversation"}:
+            assert acts.count(a) <= 1, acts
+    r = _acts("patient_003", "normal", 0, ["Thank you for your time. Take care, goodbye!"])[-1]
+    assert "need to go" not in r["utterance"]
+
+
+def test_soft_barrier_probe_is_a_barrier_question():
+    from patient_simulator import realize as R
+    from population import behavior_policy as BP
+    m = "Just so we can help if needed, is there anything at all that might get in the way, even something small?"
+    assert R.topic_of(m) == "barrier" and BP.classify_agent_message(m)["asks_about_barriers"]
+
+
+def test_patient_stays_consistent_after_disclosing_barrier():
+    q = "Is there anything that could make it hard to get to your follow-up visit?"
+    for seed in range(40):
+        res = _acts("patient_003", "normal", seed, [q, q, q])
+        acts = [r["debug"]["selected_action"] for r in res]
+        if "disclose_concern" in acts:
+            i = acts.index("disclose_concern")
+            for r in res[i + 1:]:
+                assert "manage it" not in r["utterance"] and "should be okay" not in r["utterance"]

@@ -27,7 +27,7 @@ _TOPICS = [
     ("medication", r"\b(medicines?|medications?|meds|pills?|prescriptions?|metformin|lisinopril|inhaler|"
                    r"furosemide|carvedilol|atorvastatin|metoprolol|amlodipine|losartan|apixaban|aspirin|"
                    r"acetaminophen|alendronate|amoxicillin\S*|tiotropium|albuterol)\b"),
-    ("barrier", r"\b(hard for you|make it hard|hard to get|get to|getting to|transport|ride|afford|cost|anything (that )?(might )?(get|stand) in the way|difficult)\b"),
+    ("barrier", r"\b(hard for you|make it hard|hard to get|get to|getting to|transport|ride|afford|cost|anything( at all)? (that )?(might |could )?(get|stand) in the way|difficult)\b"),
     ("followup", r"\b(appointment|follow[- ]?up|visit|schedule|book)\b"),
     ("feeling", r"\b(how are you|how have you been|feeling|how's it going|how is it going|doing since)\b"),
 ]
@@ -38,6 +38,61 @@ def focus_text(text: str) -> str:
     parts = re.split(r"(?<=[.!?])\s+", (text or "").strip())
     qs = [p for p in parts if p.endswith("?")]
     return qs[-1] if qs else (text or "")
+
+
+# ---------------------------------------------------------------------------
+# Dialogue act of the agent's turn: what KIND of reply makes sense. MOCK rules.
+# ---------------------------------------------------------------------------
+ANSWERS = {"answer_directly", "provide_incomplete_information", "express_uncertainty", "ask_clarification"}
+INTERRUPTIONS = {"change_subject", "become_distracted", "request_human", "express_frustration", "end_conversation"}
+ALLOWED_BY_ACT: dict[str, set] = {
+    "question": ANSWERS | {"disclose_concern", "forget_detail", "ask_more_information", "seek_reassurance",
+                           "refuse_or_hesitate", "challenge_recommendation", "agree_without_understanding"} | INTERRUPTIONS,
+    "offer": {"answer_directly", "refuse_or_hesitate", "ask_more_information", "express_uncertainty", "ask_clarification"},
+    "request": {"answer_directly", "provide_incomplete_information", "express_uncertainty", "ask_clarification",
+                "challenge_recommendation"},
+    "permission": {"answer_directly", "become_distracted"},
+    "confirm": {"answer_directly", "express_uncertainty", "ask_clarification"},
+    "wrap": {"answer_directly", "ask_more_information"},
+    "teachback": {"answer_directly", "provide_incomplete_information", "forget_detail", "ask_clarification"},
+    "statement": {"answer_directly", "seek_reassurance", "ask_more_information"},
+}
+
+
+def act_of(text: str) -> str:
+    q = focus_text(text).lower()
+    if re.search(r"\b(in your own words|tell me back|explain back|what you'll do next|what will you do|next steps for you)\b", q):
+        return "teachback"
+    if re.search(r"\b(can|may) i ask\b", q):
+        return "permission"
+    if re.search(r"\banything else\b", q):
+        return "wrap"
+    if re.search(r"\bdoes that sound (right|okay|good)\b|\bis that right\b", q):
+        return "confirm"
+    if re.search(r"\bwould (that|this|it) (work|help|be okay)\b|\bwould it help if\b|\bwould you like\b|"
+                 r"\bdo you want (me|us) to\b|\bis that okay\b", q):
+        return "offer"
+    if re.search(r"^(could|can|would|will) you\b|^please\b", q):
+        return "request"
+    if "?" in q:
+        return "question"
+    return "statement"
+
+
+# What the patient remembers from the call, as first-person plan items (for teach-back). MOCK rules.
+_PLAN_RULES = [
+    (r"check your (own )?blood sugar tomorrow", "I'll check my blood sugar tomorrow before breakfast and call you with the number"),
+    (r"pharmacist", "your pharmacist will call me about my medicines"),
+    (r"follow up with you about the meter|about the meter", "someone will call me about the meter"),
+    (r"phone or video visit|help with getting there", "you'll look into a phone or video visit, or help getting there"),
+    (r"nurse to call", "a nurse will call me back"),
+    (r"follow-up visit is planned for this week", "I'll go to my follow-up visit this week"),
+]
+
+
+def plan_items_from(text: str) -> list[str]:
+    t = (text or "").lower()
+    return [item for pat, item in _PLAN_RULES if re.search(pat, t)]
 
 
 def topic_of(text: str) -> str:
@@ -138,7 +193,54 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
     if action == "reading_context_forgot":
         return "I don't remember, to be honest."
 
-    # ---- policy actions ----
+    # ---- policy actions: first by kind of agent turn ----
+    act = ctx.get("act", "question")
+    if act == "offer":
+        if action == "answer_directly":
+            return _pick(["Yes, that would help.", "That would be good, thank you.", "Yes, please."], rng, used)
+        if action == "refuse_or_hesitate":
+            return _pick(["I'm not sure. Can I think about it?", "Maybe. Let me think about it."], rng, used)
+        if action == "express_uncertainty":
+            return _pick(["Maybe. I'm not sure how that would work.", "Hmm, I'm still not sure. Maybe later."], rng, used)
+        if action == "ask_more_information":
+            return "How would that work?"
+    if act == "request":
+        if action == "answer_directly":
+            return _pick(["Okay, I can do that.", "Sure, I'll do that."], rng, used)
+        if action == "provide_incomplete_information":
+            return "I'll try."
+        if action == "express_uncertainty":
+            return "I'm not sure I can do that."
+    if act == "permission" and action == "answer_directly":
+        return "Sure, go ahead."
+    if act == "confirm":
+        if action == "answer_directly":
+            return _pick(["Yes, that sounds right.", "Yes, that's right. Thank you."], rng, used)
+        if action == "express_uncertainty":
+            return "I think so, yes."
+    if act == "wrap":
+        if action == "answer_directly":
+            return _pick(["No, I think that's everything. Thank you.", "No, that's all. Thanks for calling."], rng, used)
+        if action == "ask_more_information":
+            return "Just one thing: who do I call if I have questions?"
+    if act == "statement":
+        if action == "answer_directly":
+            return _pick(["Okay.", "Alright, thanks.", "Okay, thank you."], rng, used)
+        if action == "ask_more_information":
+            return "What happens next?"
+    if act == "teachback":
+        plan = ctx.get("plan") or []
+        recall = ctx.get("conv", {}).get("history_recall")
+        recall = 0.5 if recall is None else recall
+        if action == "answer_directly" and plan:
+            items = plan if recall >= 0.5 else plan[:1]
+            tail = "" if recall >= 0.5 or len(plan) == 1 else " And something about my follow-up, I think."
+            body = items[0] if len(items) == 1 else ", ".join(items[:-1]) + ", and " + items[-1]
+            return f"So, {body}.{tail}"
+        if action == "provide_incomplete_information" and plan:
+            return f"Um, {plan[0][:1].lower() + plan[0][1:] if not plan[0].startswith('I') else plan[0]}, I think?"
+    if topic == "barrier" and ctx.get("barrier_disclosed") and action in ("answer_directly", "provide_incomplete_information"):
+        return "Like I said, that's the hard part for me."
     if action == "disclose_concern":
         return _pick([f"Honestly, {_lc(ctx['fact'])}", f"To be honest, {_lc(ctx['fact'])}",
                       f"Well, the thing is, {_lc(ctx['fact'])}"], rng, used)
@@ -148,6 +250,10 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
                            f"Okay, mostly. Still some {sym}."], rng, used) if sym else "I'm doing okay, thanks.")
         if topic == "medication":
             meds = _med_names(p, ctx.get("conv", {}))
+            if re.search(r"confusing|hard|trouble|problem", focus_text(ctx["agent_message"]).lower()):
+                if ctx.get("med_status") == "unsure":
+                    return "Actually, yes. I'm not sure I'm taking them the right way."
+                return "No, I think I've got it."
             if ctx.get("med_status") == "unsure":
                 return f"I've started {meds}, but I'm not sure I'm taking them the right way."
             return _pick([f"Yes, I've been taking {meds}.", f"I've been taking {meds}, yes."], rng, used)
@@ -169,9 +275,12 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
         return _pick(["Okay.", "Alright, thanks."], rng, used)
     if action == "provide_incomplete_information":
         return {"feeling": "I'm alright, I guess.",
-                "barrier": "It might be a little tricky, but I'll figure it out.",
+                "barrier": _pick(["It might be a little tricky, but I'll figure it out.",
+                                  "Hmm, maybe. I'd have to see."], rng, used),
                 "followup": "Yeah, I'll get to it.",
-                "medication": "I've got them, yeah.",
+                "medication": ("Not really, I think." if re.search(r"confusing|hard|trouble|problem",
+                                                                     focus_text(ctx["agent_message"]).lower())
+                               else "I've got them, yeah."),
                 "teachback": "Um, the follow-up, I think."}.get(topic, _pick(["Mm-hm.", "Yeah."], rng, used))
     if action == "express_uncertainty":
         # Uncertainty about what was actually asked; never an unrelated worry.
@@ -205,7 +314,9 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
     if action == "agree_without_understanding":
         return _pick(["Okay, sure.", "Yeah, that makes sense.", "Mm-hm, okay."], rng, used)
     if action == "refuse_or_hesitate":
-        return _pick(["I'd rather not get into that right now.", "I'll have to think about it."], rng, used)
+        if ctx.get("signals", {}).get("proposes_next_step"):
+            return "I'll have to think about it."
+        return "I'd rather not get into that right now."
     if action == "change_subject":
         # Real tangents, never announcing a diagnosis.
         options = ["Sorry, how long is this call going to take?",
@@ -217,7 +328,9 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
     if action == "request_human":
         return "Could I talk to a real person about this?"
     if action == "end_conversation":
-        return _pick(["Okay, thank you. Bye.", "I need to go now. Thanks for calling."], rng, used)
+        if ctx.get("act") == "closing":
+            return _pick(["Okay, thank you. Bye.", "Thanks, bye."], rng, used)
+        return _pick(["I need to go now. Thanks for calling.", "Sorry, I have to go now. Bye."], rng, used)
     return "Okay."
 
 
