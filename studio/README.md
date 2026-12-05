@@ -11,6 +11,15 @@ python -m studio.serve --port 8787
 
 Open [Studio](http://localhost:8787/#agents). Under **Agents**, open a runnable agent and use **Run against virtual patients**. Select a compatible patient and scenario, set the seed and turn budget, and click **Run**. The transcript, rubric, and evaluator-facing patient summary open when the run completes. Saved runs remain on the agent page and the JSON artifacts are in `results/`. The existing GLYDE-2 dashboard uses illustrative results. Riverbend agent pages show outcomes from actual backend simulations with synthetic patients.
 
+Choose **Run with Voice** to hear each turn as it is generated through the speakers on the Mac running Studio. **Run** stays silent. The macOS provider uses Zoe (Premium) at 155 words per minute and Daniel at 175, with a half-second gap after each utterance. Missing voices fall back to the system voice.
+
+- **Pause / Resume** lets the current utterance finish and pauses before the next one.
+- **Skip Turn** interrupts the current utterance and continues with the next turn.
+- **Skip Remaining Audio** interrupts playback and lets the simulation finish silently. An ElevenLabs request already sent may still incur a charge.
+- **Speaking speed** applies to the next clip. Choose Normal, 1.25×, or 1.5×.
+
+The progress line shows the active provider and any fallback. The transcript and rubric open when the simulation finishes, including turns whose audio was skipped.
+
 | Agent | Execution |
 |---|---|
 | Outreach agent · basic / improved | Original scripted outreach against the legacy Maria scenario |
@@ -36,8 +45,24 @@ python run_enrollment.py --styles rushed basic skilled --patients patient_003 \
 
 ## ElevenLabs
 
+### Text-to-speech for Studio playback
+
+Choose two voices in **My Voices**. For each one, open **More actions → Copy voice ID**. You can also list available voices with the ElevenLabs `GET /v2/voices` endpoint. [Voice ID instructions](https://elevenlabs.io/docs/help-center/technical/how-do-i-find-the-voice-id-of-my-voices-via-the-website-and-api)
+
+Set these in the repo’s local `.env` or in the server environment, then restart Studio. Keep the existing API key if it is already set.
+
+```dotenv
+ELEVENLABS_API_KEY=<your existing key>
+ELEVENLABS_PATIENT_VOICE_ID=<patient voice ID>
+ELEVENLABS_AGENT_VOICE_ID=<agent voice ID>
+```
+
+Choose **ElevenLabs** as the voice provider before clicking **Run with Voice**. This uses Flash v2.5 with a bounded download wait, caches recent clips in the Studio process, and uses the Mac’s audio player. A missing setting or failed request switches the run to macOS speech. This provider works with any text agent, including Claude, without an ElevenLabs conversational agent ID. [ElevenLabs speech API](https://elevenlabs.io/docs/api-reference/text-to-speech/convert/)
+
+### ElevenLabs as the target agent
+
 - Install the optional `websockets` package. Set `ELEVENLABS_API_KEY` in the shell or local `.env`. The server uses it to obtain a signed URL. Without a key the connector can try a public agent. Use `ELEVENLABS_AGENT_ID` to set the default target, or import a specific ElevenLabs agent in Studio.
-- The connector requests `conversation.text_only: true`. Enable conversation overrides in the ElevenLabs agent’s Security settings or configure the agent itself for text-only operation. The connector sends text messages and reads agent response events. Studio does not generate or play ElevenLabs audio. The **Talk to it** link opens ElevenLabs separately, and the CLI’s macOS playback reads a text transcript aloud.
+- The connector requests `conversation.text_only: true`. Enable conversation overrides in the ElevenLabs agent’s Security settings or configure the agent itself for text-only operation. The connector sends and receives text. **Run with Voice** reads that text aloud with macOS speech synthesis. The **Talk to it** link opens ElevenLabs separately.
 - For Riverbend, configure the chosen agent with the public study briefing before running it. Studio does not override the ElevenLabs system prompt. The default Sam agent is configured for the illustrative GLYDE-2 experience. Generate the referral-specific public briefing with the following command and use only that briefing for the matching patient. Keep private patient data and evaluation metadata outside the agent configuration.
 
 ```bash

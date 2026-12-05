@@ -1,9 +1,11 @@
 """Studio bridge: ElevenLabs connector (fake socket, no network) and local run endpoint."""
 
 import json
+from io import BytesIO
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from studio import serve
@@ -103,6 +105,64 @@ class ServeTest(unittest.TestCase):
         self.assertEqual(r["max_turns"], 12)
         self.assertGreater(len(r["transcript"]), 2)
         self.assertIn("evaluation", r)
+
+    def post_run(self, **payload):
+        request = object.__new__(serve.Handler)
+        body = json.dumps(payload).encode()
+        request.path = "/api/run"
+        request.headers = {"Content-Length": str(len(body))}
+        request.rfile = BytesIO(body)
+        request._json = mock.Mock()
+        request.do_POST()
+        return request._json.call_args
+
+    def test_voice_request_speaks_only_transcript_in_order_and_saves_evaluation(self):
+        listing = SimpleNamespace(stdout="Daniel en_GB # Hello\nZoe (Premium) en_US # Hello\n")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(serve, "RESULTS", Path(directory)), \
+                mock.patch("virtualhuman.voice.sys.platform", "darwin"), \
+                mock.patch("virtualhuman.voice.subprocess.run", return_value=listing) as say, \
+                mock.patch("studio.playback.TURN_PAUSE", 0), \
+                mock.patch("studio.playback.subprocess.Popen") as player:
+            spoken = []
+
+            def play(command, *, stdin, **kwargs):
+                spoken.append((command, stdin.read().decode()))
+                return mock.Mock(**{"wait.return_value": 0, "poll.return_value": 0})
+
+            player.side_effect = play
+            response = self.post_run(agent="responsive", patient_id="patient_003",
+                                     scenario_id="study_recruitment", max_turns=3, voice=True)
+            run, = response.args
+            self.assertNotIn("private", run)
+            self.assertIn("accuracy", run["evaluation"])
+            saved = json.loads((Path(directory) / (run["run_id"] + ".json")).read_text())
+            self.assertIn("patient_debug", saved["private"])
+            self.assertEqual(saved["evaluation"], run["evaluation"])
+
+        self.assertEqual(say.call_args.args[0], ["/usr/bin/say", "-v", "?"])
+        self.assertEqual(len(spoken), len(run["transcript"]))
+        for (command, text), turn in zip(spoken, run["transcript"]):
+            rate, name = ("155", "Zoe (Premium)") if turn["role"] == "patient" else ("175", "Daniel")
+            self.assertEqual(command, ["/usr/bin/say", "-r", rate, "-f", "-", "-v", name])
+            self.assertEqual(text, turn["utterance"])
+        self.assertEqual(run["transcript"][-1]["role"], "patient")
+
+    def test_default_and_explicit_silent_runs_do_not_initialize_speech(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(serve, "RESULTS", Path(directory)), \
+                mock.patch.object(serve, "voice_run") as playback:
+            for flags in ({}, {"voice": False}):
+                with self.subTest(**flags):
+                    response = self.post_run(agent="basic", max_turns=1, **flags)
+                    self.assertIn("run_id", response.args[0])
+            playback.assert_not_called()
+
+    def test_voice_flag_rejects_string_values(self):
+        with mock.patch.object(serve, "voice_run") as playback:
+            response = self.post_run(agent="basic", voice="false")
+        self.assertEqual(response.args, ({"error": "voice must be a JSON boolean"}, 400))
+        playback.assert_not_called()
 
     def test_unsupported_case_falls_back_to_a_supported_one(self):
         r, _ = self.run_saved("basic", "patient_001", "normal")

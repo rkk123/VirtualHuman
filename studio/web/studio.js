@@ -47,12 +47,20 @@ function simPanel(a) {
       <label class="small">Scenario <select class="sel" id="sims"></select></label>
       <label class="small">Seed <input class="f" type="number" id="simseed" value="42" required style="width:82px"></label>
       <label class="small">Turn budget <input class="f" type="number" id="simturns" value="${spec.default_max_turns}" min="${enrollment ? 3 : 1}" max="50" required style="width:68px"></label>
-      <button class="btn go" id="simgo">Run</button></div></div>
+      <button class="btn go" id="simgo">Run</button>
+      <button class="btn" id="simvoice">Run with Voice</button></div></div>
     ${CAT.source === 'patient_simulator' ? `<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">
       ${enrollment ? `<label class="small">Agent mode <select class="sel" id="simagentmode"><option value="offline">Offline</option><option value="llm">LLM · uses credits</option></select></label>
       <label class="small" id="simagentmodel-field" hidden>Agent model <input class="f" id="simagentmodel" value="${esc(CAT.agent_model)}"></label>` : ''}
       <label class="small">Patient mode <select class="sel" id="simpatientmode"><option value="mock">Template</option><option value="llm">LLM · uses credits</option></select></label>
       <label class="small" id="simpatientmodel-field" hidden>Patient model <input class="f" id="simpatientmodel" value="${esc(CAT.patient_model)}"></label></div>` : ''}
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px">
+      <label class="small">Voice provider <select class="sel" id="simprovider"><option value="macos">macOS</option><option value="elevenlabs">ElevenLabs</option></select></label>
+      <label class="small">Speaking speed <select class="sel" id="simspeed"><option value="1">Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label>
+      <span id="simplayback" hidden><button type="button" class="btn" id="simpause" disabled>Pause</button>
+      <button type="button" class="btn" id="simskip" disabled>Skip Turn</button>
+      <button type="button" class="btn" id="simstop" disabled>Skip Remaining Audio</button></span>
+    </div>
     <div class="small" id="simmsg" role="status" style="margin-top:8px"></div></form>`;
 }
 function bindSim(a) {
@@ -67,36 +75,105 @@ function bindSim(a) {
     pickScenario.innerHTML = choices.map((id) => `<option value="${esc(id)}">${esc(id.replace(/_/g, ' '))}</option>`).join('');
   };
   const value = (id) => $(id)?.value;
+  const providerName = (provider) => provider === 'elevenlabs' ? 'ElevenLabs' : 'macOS';
   for (const role of ['agent', 'patient']) {
     const mode = $(`#sim${role}mode`);
     if (mode) mode.onchange = () => {
       $(`#sim${role}model-field`).hidden = mode.value !== 'llm';
       const wantsLLM = ['agent', 'patient'].some((kind) => value(`#sim${kind}mode`) === 'llm');
-      $('#simmsg').textContent = wantsLLM && !CAT.anthropic_key ? 'LLM mode requires Anthropic credentials.' : '';
+      if (!$('#simgo').disabled) {
+        $('#simmsg').textContent = wantsLLM && !CAT.anthropic_key ? 'LLM mode requires Anthropic credentials.' : '';
+      }
     };
   }
   pickPatient.onchange = fillScenarios;
   fillScenarios();
   form.onsubmit = async (event) => {
     event.preventDefault();
-    const button = $('#simgo'), message = $('#simmsg');
-    button.disabled = true;
-    message.textContent = ag === 'elevenlabs' ? 'Running ElevenLabs text chat…' : 'Running simulation…';
+    const runButton = $('#simgo'), voiceButton = $('#simvoice'), message = $('#simmsg');
+    if (runButton.disabled) return;
+    const voice = event.submitter === voiceButton;
+    const voiceRunId = voice ? crypto.randomUUID() : null;
+    const voiceUrl = `/api/voice/${voiceRunId}`;
+    const controls = $('#simplayback'), pause = $('#simpause'), skip = $('#simskip'), stop = $('#simstop');
+    const provider = $('#simprovider'), speed = $('#simspeed');
+    let timer, finished = false, polling = false, revision = 0;
+    const showPlayback = (state) => {
+      if (finished || !form.isConnected) return;
+      pause.textContent = state.paused ? 'Resume' : 'Pause';
+      pause.onclick = () => control(state.paused ? 'resume' : 'pause');
+      pause.disabled = stop.disabled = state.disabled;
+      skip.disabled = state.disabled || !state.active;
+      const activity = state.disabled ? 'audio off' : state.paused ? 'paused between utterances' : 'audio on Studio Mac';
+      message.textContent = `Conversation in progress · ${providerName(state.provider)} · ${activity}${state.notice ? ' · ' + state.notice : ''}`;
+    };
+    const control = async (action) => {
+      const requestRevision = ++revision;
+      try {
+        const response = await fetch(voiceUrl, { method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({action, speed: Number(speed.value)}) });
+        if (response.ok && requestRevision === revision) showPlayback(await response.json());
+      } catch {
+        if (!finished) message.textContent = 'Conversation in progress · audio control unavailable; try again.';
+      }
+    };
+    const leavePlayback = () => {
+      fetch(voiceUrl, {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'skip_remaining'})}).catch(() => {});
+    };
+    const poll = async () => {
+      if (polling) return;
+      polling = true;
+      const current = revision;
+      try {
+        const response = await fetch(voiceUrl, { cache: 'no-store' });
+        if (response.ok) {
+          const state = await response.json();
+          if (current === revision) showPlayback(state);
+        }
+      } catch { /* The run request reports connection failures. */ }
+      finally { polling = false; }
+    };
+    runButton.disabled = voiceButton.disabled = true;
+    message.textContent = voice ? `Conversation in progress · ${providerName(provider.value)} on the Studio Mac…`
+      : ag === 'elevenlabs' ? 'Running ElevenLabs text chat…' : 'Running simulation…';
+    if (voice) {
+      provider.disabled = true;
+      controls.hidden = false;
+      skip.onclick = () => control('skip_turn');
+      stop.onclick = () => control('skip_remaining');
+      speed.onchange = () => control('speed');
+      timer = setInterval(poll, 225);
+      window.addEventListener('pagehide', leavePlayback);
+      window.addEventListener('hashchange', leavePlayback);
+    }
     try {
       const response = await fetch('/api/run', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agent: ag, agent_id: a.endpoint, patient_id: pickPatient.value,
           scenario_id: pickScenario.value, seed: Number(value('#simseed')), max_turns: Number(value('#simturns')),
           agent_mode: value('#simagentmode'), patient_mode: value('#simpatientmode'),
-          model: value('#simagentmodel'), patient_model: value('#simpatientmodel') }),
+          model: value('#simagentmodel'), patient_model: value('#simpatientmodel'), voice,
+          voice_provider: provider.value, voice_speed: Number(speed.value), voice_run_id: voiceRunId }),
       });
       const run = await response.json();
       if (!response.ok) throw new Error(run.error || 'The backend could not finish the run.');
-      sessionStorage.setItem('vh.open', run.run_id);
-      location.reload();
+      if (form.isConnected) {
+        sessionStorage.setItem('vh.open', run.run_id);
+        location.reload();
+      }
     } catch (error) {
       message.textContent = 'Run failed: ' + error.message;
-      button.disabled = false;
+      runButton.disabled = voiceButton.disabled = false;
+    } finally {
+      finished = true;
+      clearInterval(timer);
+      window.removeEventListener('pagehide', leavePlayback);
+      window.removeEventListener('hashchange', leavePlayback);
+      controls.hidden = true;
+      provider.disabled = false;
+      pause.disabled = skip.disabled = stop.disabled = true;
+      speed.onchange = null;
     }
   };
 }
@@ -179,7 +256,7 @@ S.show = (h) => {
   if (!signedIn()) return signin();
   ({ why, home, overview, studies, agents, populations, benchmark, study, agent: agentPage, pop: popPage })[cur.page]();
 };
-A.onData(() => { if (!document.body.classList.contains('st') || $('#modal').firstChild) return; if (cur.page === 'home') return; const fe = document.activeElement; if (fe && /^(cq|co)$/.test(fe.id) && fe.value) return; if (cur.page === 'study' && cur.tab === 'live') return tick(true); if (cur.page === 'study' && cur.tab === 'log') return; const y = scrollY; A.route(); scrollTo(0, y); });
+A.onData(() => { if (!document.body.classList.contains('st') || $('#modal').firstChild || $('#simgo')?.disabled) return; if (cur.page === 'home') return; const fe = document.activeElement; if (fe && /^(cq|co)$/.test(fe.id) && fe.value) return; if (cur.page === 'study' && cur.tab === 'live') return tick(true); if (cur.page === 'study' && cur.tab === 'log') return; const y = scrollY; A.route(); scrollTo(0, y); });
 
 function modal(html, bind) { const m = $('#modal'); m.innerHTML = `<div class="modal"><div>${html}</div></div>`; const close = () => (m.innerHTML = ''); m.firstChild.onclick = (e) => { if (e.target === m.firstChild) close(); }; bind(m, close); }
 async function put(coll, id, obj, local) { if (A.db) { try { await A.db.doc(coll + '/' + id).set(obj); return true; } catch { return false; } } local.push({ ...obj, id }); return true; }
@@ -379,6 +456,7 @@ function runModal(r) {
     <h1 style="font-size:17px">Patient ${esc(r.patient_id)} · ${esc(r.turns)} turns</h1>
     <div class="small muted">${esc(modeLabel(r))}${r.study?.version ? ' · ' + esc(r.study.version) : ''}
       ${budget ? ' · Budget ' + esc(budget) : ''}</div>
+    ${r.voice_playback?.notice ? `<div class="small muted">${esc(r.voice_playback.notice)}</div>` : ''}
     </div><button class="btn sm" id="x">✕</button></div>
     <div class="split2"><div>${r.transcript.map((turn, i) => `<div class="bub ${turn.role === 'agent' ? 'ab' : ''}" style="${cites.has(i) ? 'box-shadow:inset 0 0 0 1px var(--vio)' : ''}"><span class="lab">${turn.role === 'agent' ? 'Agent' : 'Virtual patient'} · #${i}</span>${esc(turn.utterance)}</div>`).join('')}</div>
     <div style="display:grid;gap:10px;align-content:start">${rubric}${intelligence}${usageCard}

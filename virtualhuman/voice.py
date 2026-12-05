@@ -57,12 +57,21 @@ class MacOSVoice:
                     _warn(f"{role.title()} voice {voice!r} is unavailable. Using the system default.")
             self._settings[role] = args
 
-    def speak(self, role, utterance):
+    def command(self, role, speed=1):
+        """Use the validated voice settings with either synchronous or interruptible playback."""
         if not self._enabled:
+            return None
+        args = self._settings[role].copy()
+        args[2] = str(round(int(args[2]) * speed))
+        return args
+
+    def speak(self, role, utterance):
+        args = self.command(role)
+        if args is None:
             return
         try:
             subprocess.run(
-                self._settings[role], input=utterance, shell=False, check=True,
+                args, input=utterance, shell=False, check=True,
                 text=True, encoding="utf-8", capture_output=True,
             )
         except (OSError, subprocess.SubprocessError, UnicodeError):

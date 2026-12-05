@@ -67,8 +67,14 @@ def test_run_saves_scored_claude_result_with_real_usage_accounting(monkeypatch, 
     sdk.Anthropic = mock.Mock(return_value=client)
     monkeypatch.setitem(sys.modules, "anthropic", sdk)
 
-    result = serve.run_one("enrollment_basic", "patient_003", "study_recruitment",
-                           agent_mode="llm", model="test-model", effort="medium", max_turns=6)
+    playback = mock.Mock(**{"status.return_value": {"provider": "macos"}})
+    with mock.patch.object(serve, "voice_run") as voice_run:
+        voice_run.return_value.__enter__.return_value = playback
+        result = serve.run_one("enrollment_basic", "patient_003", "study_recruitment", voice=True,
+                               agent_mode="llm", model="test-model", effort="medium", max_turns=6)
+    assert playback.speak.call_args_list == [
+        mock.call(turn["role"], turn["utterance"]) for turn in result["transcript"]
+    ]
     assert result["agent"] == "enrollment_basic" and result["mode"] == "live"
     assert result["agent_mode"] == "llm" and result["max_turns"] == 6
     assert result["model"] == "test-model" and result["effort"] == "medium"

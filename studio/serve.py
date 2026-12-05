@@ -18,6 +18,7 @@ Standard library only, except `websockets` for ElevenLabs runs.
 """
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 import os
@@ -32,6 +33,7 @@ from virtualhuman import mock_patient
 from virtualhuman.connectors import MockConnector
 from virtualhuman.evaluator import evaluate
 from virtualhuman.simulator import run_simulation
+from studio.playback import active_playback, stop_all_playback, voice_run
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = Path(__file__).resolve().parent / "web"
@@ -155,7 +157,10 @@ def _patient_adapter(mod, **settings):
 
 
 def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, max_turns=None, *,
-            agent_mode=None, patient_mode="mock", model=None, effort="low", patient_model=None):
+            agent_mode=None, patient_mode="mock", model=None, effort="low", patient_model=None,
+            voice=False, voice_provider="macos", voice_speed=1, voice_run_id=None):
+    if not isinstance(voice, bool):
+        raise ValueError("voice must be a JSON boolean")
     if agent_mode is None:
         agent_mode = "llm" if agent in CLAUDE_ALIASES else "offline"
     agent = CLAUDE_ALIASES.get(agent, agent)
@@ -209,8 +214,12 @@ def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, ma
         gen = "llm" if patient_mode == "llm" else "template"
     target, mode = target_for(agent, agent_id, briefing, patient_id=patient_id, agent_mode=agent_mode,
                               max_turns=max_turns, model=model, effort=effort)
-    result = run_simulation(target, patient, patient_id=patient_id, scenario_id=scenario_id,
-                            seed=int(seed), max_turns=max_turns, mode=mode)
+    with voice_run(voice_run_id, voice_provider, voice_speed) if voice else nullcontext() as playback:
+        result = run_simulation(target, patient, patient_id=patient_id, scenario_id=scenario_id,
+                                seed=int(seed), max_turns=max_turns, mode=mode,
+                                on_utterance=playback.speak if playback else None)
+        if playback:
+            result["voice_playback"] = playback.status()
     result["agent"] = "elevenlabs-sam" if agent == "elevenlabs" else agent
     result["patient_simulator"] = mod.__name__
     result["patient_generation_mode"] = gen
@@ -321,6 +330,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/api/voice/"):
+            playback = active_playback(self.path.removeprefix("/api/voice/"))
+            return self._json(playback.status()) if playback else self._json({"error": "Voice run is not active"}, 404)
         if self.path.split("?")[0] == "/runs.js":
             runs = saved_runs()
             script = ("window.RUNS = " + json.dumps(runs, ensure_ascii=False) + ";") if runs else (
@@ -339,18 +351,26 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path != "/api/run":
+        voice_control = self.path.startswith("/api/voice/")
+        if self.path != "/api/run" and not voice_control:
             return self._json({"error": "not found"}, 404)
         try:
             n = int(self.headers.get("Content-Length") or 0)
             req = json.loads(self.rfile.read(n) or b"{}")
             if not isinstance(req, dict):
                 raise ValueError("Run request must be a JSON object")
+            if voice_control:
+                playback = active_playback(self.path.removeprefix("/api/voice/"))
+                if playback is None:
+                    return self._json({"error": "Voice run is not active"}, 404)
+                return self._json(playback.control(req.get("action"), req.get("speed")))
             r = run_one(req.get("agent", "improved"), req.get("patient_id"), req.get("scenario_id"),
                         req.get("seed", 42), req.get("agent_id"), req.get("max_turns"),
                         agent_mode=req.get("agent_mode"), patient_mode=req.get("patient_mode", "mock"),
                         model=req.get("model"), effort=req.get("effort", "low"),
-                        patient_model=req.get("patient_model"))
+                        patient_model=req.get("patient_model"), voice=req.get("voice", False),
+                        voice_provider=req.get("voice_provider", "macos"),
+                        voice_speed=req.get("voice_speed", 1), voice_run_id=req.get("voice_run_id"))
             return self._json(public_run(r))
         except (TypeError, ValueError) as exc:
             return self._json({"error": str(exc)}, 400)
@@ -367,7 +387,11 @@ def main():
     load_env()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"VirtualHuman Studio: http://localhost:{args.port}  (patients from {catalog()['source']})")
-    srv.serve_forever()
+    with srv:
+        try:
+            srv.serve_forever()
+        finally:
+            stop_all_playback()
 
 
 if __name__ == "__main__":
