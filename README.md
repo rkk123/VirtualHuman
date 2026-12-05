@@ -94,3 +94,13 @@ The evaluator resolves zero-based transcript indices to verbatim quotes, treats 
 ## Integration
 
 The simulation runner accepts either patient module through the same `start_patient_session`, `patient_reply`, and `end_patient_session` interface. Elsa's connector will need `start()` to return the initial outreach, `send_message(message)` to return the next agent utterance, and `close()` to release resources. Live integration depends on confirming the ElevenLabs session and message interface and agreeing on the Studio integration.
+
+## Studio
+
+`studio/` is a local web console for running agents against the virtual patients. It calls the same simulation loop and evaluators as `run_simulation.py` and saves runs to `results/` in the same JSON shape.
+
+```bash
+python -m studio.serve --port 8787   # then open http://localhost:8787
+```
+
+Agent pages have a "Run against virtual patients" panel: the mock agents (`basic`, `improved`, `responsive`) need no credentials. The ElevenLabs agent (`studio/elevenlabs_connector.py`, text-only chat) needs `pip install websockets` and `ELEVENLABS_API_KEY` in `.env`, and uses ElevenLabs credits. See `studio/README.md`.
