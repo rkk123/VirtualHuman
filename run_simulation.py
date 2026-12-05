@@ -35,10 +35,11 @@ def _turn_pause(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mock", action="store_true", help="Use the original deterministic mock patient.")
-    parser.add_argument("--agent", choices=("basic", "improved"))
+    parser.add_argument("--agent", choices=("basic", "improved", "responsive"))
     parser.add_argument("--patient-id", help="Patient ID for the integrated simulator.")
     parser.add_argument("--scenario-id", help="Scenario ID for the integrated simulator.")
-    parser.add_argument("--seed", type=int, help="Patient session seed (default: 42 for Maria).")
+    parser.add_argument("--seed", type=int, help="Patient session seed (default: 42).")
+    parser.add_argument("--max-turns", type=int, help="Exchange limit (default: 12 for recruitment, otherwise 6).")
     parser.add_argument("--llm-evaluator", metavar="MODULE:FUNCTION",
                         help="Optional independent model callable returning parsed JSON.")
     parser.add_argument("--voice", action="store_true", help="Play transcript utterances with macOS say.")
@@ -62,6 +63,13 @@ def main():
         parser.error(f"the following arguments are required: {', '.join(missing)}")
     if args.mock and (args.patient_id is not None or args.scenario_id is not None):
         parser.error("--mock already selects the deterministic Maria patient and scenario")
+    if args.max_turns is not None and args.max_turns < 1:
+        parser.error("--max-turns must be positive")
+    recruitment = args.scenario_id == "study_recruitment"
+    if recruitment != (args.agent == "responsive"):
+        parser.error("--agent responsive requires --scenario-id study_recruitment and vice versa")
+    if recruitment and args.llm_evaluator:
+        parser.error("study recruitment uses the built-in study evaluator")
 
     llm_evaluator = None
     if args.llm_evaluator:
@@ -70,12 +78,14 @@ def main():
             parser.error("--llm-evaluator requires MODULE:FUNCTION")
         llm_evaluator = getattr(import_module(module), function)
 
-    scenario = json.loads((ROOT / "evaluations" / "clinical_trial.json").read_text(encoding="utf-8"))
+    scenario = None if recruitment else json.loads(
+        (ROOT / "evaluations" / "clinical_trial.json").read_text(encoding="utf-8")
+    )
     patient = mock_patient
     patient_mode = "deterministic_mock"
     label = "MOCK"
     if not args.mock:
-        if (args.patient_id, args.scenario_id) != (scenario["patient_id"], scenario["scenario_id"]):
+        if not recruitment and (args.patient_id, args.scenario_id) != (scenario["patient_id"], scenario["scenario_id"]):
             parser.error("the scripted outreach demo supports patient_003 and trial_transportation_barrier")
         try:
             patient = import_module("patient_simulator")
@@ -87,7 +97,22 @@ def main():
         patient_mode = "template" if config.generation_mode == "mock" else "llm"
         label = f"VIRTUAL PATIENT ({patient_mode}) | MOCK AGENT"
 
-    heading = f"{label} | Synthetic clinical trial outreach | {args.agent}"
+    if recruitment:
+        from patient_simulator.dev.responsive_test_agent import ResponsiveTestAgent
+        from virtualhuman.study_evaluator import evaluate_recruitment
+
+        if not any(
+            case["patient_id"] == args.patient_id and case["scenario_id"] == args.scenario_id
+            for case in patient.list_demo_cases()
+        ):
+            parser.error("study_recruitment supports patient_001, patient_003, and patient_002")
+        briefing = patient.get_agent_briefing(args.patient_id)
+        study = briefing["study"]
+        target = ResponsiveTestAgent(briefing["referral_note"]["name"])
+        heading = f"VIRTUAL PATIENT ({patient_mode}) | {study['title']} | {target.label}"
+    else:
+        target = MockConnector(args.agent)
+        heading = f"{label} | Synthetic clinical trial outreach | {args.agent}"
     on_utterance = None
     if args.voice:
         print(f"{heading} | Text simulation with audio playback", flush=True)
@@ -101,22 +126,31 @@ def main():
             print(f"{role.title()}: {utterance}", flush=True)
             voice.speak(role, utterance)
 
+    max_turns = args.max_turns if args.max_turns is not None else (12 if recruitment else 6)
     result = run_simulation(
-        MockConnector(args.agent),
+        target,
         patient,
-        patient_id=scenario["patient_id"],
-        scenario_id=scenario["scenario_id"],
-        seed=scenario["seed"] if args.seed is None else args.seed,
+        patient_id=args.patient_id if recruitment else scenario["patient_id"],
+        scenario_id=args.scenario_id if recruitment else scenario["scenario_id"],
+        seed=args.seed if args.seed is not None else (42 if recruitment else scenario["seed"]),
+        max_turns=max_turns,
         mode="mock",
         on_utterance=on_utterance,
     )
     result["agent"] = args.agent
     result["patient_simulator"] = patient.__name__
     result["patient_generation_mode"] = patient_mode
-    result["evaluation"] = evaluate(
-        result["transcript"], scenario, llm_evaluator=llm_evaluator,
-        patient_debug=None if args.mock else result["private"]["patient_debug"],
-    )
+    if recruitment:
+        result["study"] = {"study_id": study["study_id"], "version": study["version"]}
+        result["max_turns"] = max_turns
+        result["evaluation"] = evaluate_recruitment(
+            result["transcript"], study, result["private"]["patient_debug"], args.patient_id
+        )
+    else:
+        result["evaluation"] = evaluate(
+            result["transcript"], scenario, llm_evaluator=llm_evaluator,
+            patient_debug=None if args.mock else result["private"]["patient_debug"],
+        )
 
     if not args.voice:
         print(heading)
