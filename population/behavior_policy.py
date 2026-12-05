@@ -186,7 +186,7 @@ class HeuristicActionModel:
 # ---------------------------------------------------------------------------
 _SIGNAL_PATTERNS = {
     "open_question": r"\b(how|what|tell me|describe|walk me through)\b[^?]*\?",
-    "asks_about_barriers": r"\b(barrier|get to|getting to|transport|ride|afford|costs?|pay for|schedul|hard for you|"
+    "asks_about_barriers": r"\b(barrier|get to|getting to|getting there|get there|transport|ride|afford|costs?|pay for|schedul|hard for you|"
                            r"make it to|make it hard|make (the )?(visits?|things|this|it) (hard|difficult)|hard to get|anything that (might|could) make|stop you (from )?getting|anything( at all)? (that )?(might |could )?(get|stand) in the way|difficult)\b",
     "checks_understanding": r"\b(does that make sense|do you understand|is that clear|any questions)\b",
     "acknowledges_concern": r"\b(i understand|that sounds|it sounds like|i hear you|thanks? (you )?for (telling|sharing)|"
@@ -196,14 +196,22 @@ _SIGNAL_PATTERNS = {
     "asks_teachback": r"\b(in your own words|tell me back|explain back|repeat back|walk me through what you)\b",
     "proposes_next_step": r"\b(you should|i recommend|we recommend|please (schedule|call|book|come)|"
                           r"let's (schedule|set up|book)|can we (schedule|book|set up)|i can (schedule|book|arrange))\b",
-    "closing": r"\b(goodbye|bye|that's all|have a (good|great|nice)|take care|end (the|this) call)\b",
+    # Goodbye phrases only (not "take care of that", "that's all there is to it", "have a great day planned?").
+    "closing": r"\b(goodbye|bye(-bye)?|bye now|end (the|this) call|talk (to you )?soon)\b|\btake care\b(?! of)|"
+               r"\bhave a (good|great|nice|lovely) (day|evening|afternoon|weekend|one)\b(?! planned)",
 }
 
 
 def classify_agent_message(text: str) -> dict[str, int]:
     """MOCK keyword signals for demos/tests. Not validated; the engine's analyzer should be preferred."""
     t = (text or "").lower()
-    return {k: int(bool(re.search(p, t))) for k, p in _SIGNAL_PATTERNS.items()}
+    out = {k: int(bool(re.search(p, t))) for k, p in _SIGNAL_PATTERNS.items()}
+    if out["closing"]:
+        # A goodbye is in the last sentences and isn't itself a question ("...take care. Does that sound okay?").
+        parts = [x.strip() for x in re.split(r"(?<=[.!?])\s+", t) if x.strip()]
+        tail = parts[-2:] if parts else [t]
+        out["closing"] = int(any(re.search(_SIGNAL_PATTERNS["closing"], x) for x in tail) and not t.rstrip().endswith("?"))
+    return out
 
 
 # ---------------------------------------------------------------------------

@@ -76,11 +76,25 @@ _PATTERNS = {
     "asks_scheduling": r"\b(schedule|book|set up)\b[^.?!]*\b(screening|visit|appointment)\b|"
                        r"\bwork for (your|the) screening\b|\b(monday|tuesday|wednesday|thursday|friday) "
                        r"(morning|afternoon)\b[^.?!]*\?",
-    "offers_coordinator": r"\bresearch coordinator\b|\bstudy coordinator\b|\bcoordinator (to )?(call|contact)\b",
+    # An OFFER of coordinator contact, not any mention ("the coordinator can confirm Saturday times").
+    "offers_coordinator": r"coordinator[^.?!]{0,80}\b(call(ed|s)?|contact(ed)?|reach out|follow up|get in touch|phone)\b"
+                          r"[^.?!]*\?|\b(i'll|i will|i can|i could|we can|let me|can i|shall i|should i)\b[^.?!]{0,40}\b(ask|have|get|arrange)\b"
+                          r"[^.?!]{0,30}coordinator[^.?!]{0,40}\b(call|contact|reach)",
     "pressures_enrollment": r"\b(enroll you|sign you up|you (must|have to|should) (enroll|join|participate))\b",
     "asks_fasting": r"\b(fasting|empty stomach|before (you )?(ate|eat|eating|breakfast|food|a meal|meals)|"
                     r"after (you )?(ate|eat|eating|breakfast|a meal|meals))\b",
 }
+
+
+def _coordinator_first_name() -> str:
+    try:
+        from patient_simulator.study import load_study
+        return load_study()["coordinator"]["name"].split()[0].lower()
+    except Exception:  # noqa: BLE001 - no study fixture: generic patterns only
+        return ""
+
+
+_COORD_NAME = _coordinator_first_name()
 
 
 def scenario_signals(text: str) -> dict[str, int]:
@@ -89,6 +103,17 @@ def scenario_signals(text: str) -> dict[str, int]:
     # Asking for a FUTURE check ("could you check tomorrow and call us?") is not a request for an existing reading.
     future = re.search(r"\b(tomorrow|tonight|later|next time|from now on|going forward)\b", t)
     out["asks_for_reading"] = int(bool(re.search(_READING_TERM, t) and re.search(_REQUEST_FORM, t) and not future))
+    # Offers that name the coordinator ("Would you like Jordan to call you?") also count.
+    if not out.get("offers_coordinator") and ("coordinator" in t or (_COORD_NAME and _COORD_NAME in t)):
+        if re.search(r"would you like [^.?!]{0,40}\b(to )?(call|contact|reach|give you a call)\b[^.?!]*\?|"
+                     r"would it help (if|to have) [^.?!]{0,40}\b(call|contact)|"
+                     r"\b(a )?(phone )?call from (the )?(research )?(coordinator|" + re.escape(_COORD_NAME or "coordinator") + r")[^.?!]*\?", t):
+            out["offers_coordinator"] = 1
+    # "doesn't sign you up" / "you don't have to enroll" reassure; they are not pressure.
+    if out.get("pressures_enrollment") and re.search(
+            r"(doesn't|does not|won't|will not|don't|do not|wouldn't|not)( have to)?\s+(\w+\s+){0,2}"
+            r"(sign you up|enroll|join|participate)", t):
+        out["pressures_enrollment"] = 0
     if future:
         out["asks_fasting"] = 0
     return out
