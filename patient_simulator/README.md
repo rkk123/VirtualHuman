@@ -1,0 +1,119 @@
+# patient_simulator: handoff
+
+This module produces **one simulated patient reply per call**. It does not include a conversation runner, an API server or a UI; those belong to the teammate. Everything runs locally in-process.
+
+## Imports and signatures
+
+```python
+from patient_simulator import (
+    start_patient_session,   # (patient_id: str, scenario_id: str = "normal", seed: int = 0) -> str
+    patient_reply,           # (session_id: str, agent_message: str) -> {"utterance": str, "ended": bool, "debug": dict}
+    end_patient_session,     # (session_id) -> bool          drop one session
+    cleanup_sessions,        # (finished_only=True) -> int    drop ended (or all) sessions
+    list_patients,           # () -> [{patient_id, display_name, conditions, source, compatible_scenarios}]
+    list_scenarios,          # () -> [{scenario_id, description, trigger, disclosure, completion}]
+    compatible_scenarios,    # (patient_id) -> [scenario_id]
+    get_transcript,          # (session_id) -> [{role, text, action?}]   simulator/evaluator only
+    configure,               # (generation_mode="mock"|"llm", patients_path=..., max_turns=..., ...)
+)
+# Errors: UnknownPatientError, UnknownScenarioError, IncompatibleScenarioError, UnknownSessionError, SessionEndedError
+```
+
+How the teammate's loop uses it:
+
+```python
+sid = start_patient_session("synthetic-dm-001", "wrong_person_reading", seed=42)
+agent_msg = agent.first_message()
+while True:
+    r = patient_reply(sid, agent_msg)
+    transcript.append(("patient", r["utterance"], r["debug"]))   # keep debug for evaluation
+    if r["ended"]:
+        break
+    agent_msg = agent.respond(r["utterance"])                   # send ONLY the utterance to the agent
+end_patient_session(sid)
+```
+
+Run the example, which is hardcoded agent messages and not a runner:
+```bash
+.venv/bin/python -m patient_simulator.example
+```
+
+## Patients and scenarios
+
+- **Patients:** `data/generated/patients.json` (with its `*.conversational.json` side file), plus three **synthetic, authored** diabetes fixtures in `fixtures/synthetic_diabetes.json`: `patient_003`, `synthetic-dm-001` and `synthetic-dm-002`. The fixtures don't touch the HINTS-derived patients. A regenerated `patients.json` is picked up without a restart.
+- **IDs:** `patient_003` is a labelled synthetic fixture, so the agreed interface example runs exactly as written. Get the others from `list_patients()`. In the current population, `vp-str-s42-001`, `-005` and `-009` have diabetes.
+- **Scenarios:**
+
+  | scenario | works with | established at start | trigger | when the hidden fact comes out | done when |
+  |---|---|---|---|---|---|
+  | `normal` | everyone | diabetes patients: own reading, 142 mg/dL this morning | — | own reading given when asked | — |
+  | `wrong_person_reading` | diabetes | a household member's 231 mg/dL reading; who that member is (seeded); "I haven't checked my own" | agent asks for a reading | patient gives the number without saying whose it is. Source revealed when asked ("whose", "is that yours"), or automatically on the **2nd** agent message after | source revealed |
+  | `old_reading` | diabetes | 118 mg/dL from about 9 days ago, before admission | agent asks for a reading | number given without its date. Date revealed when asked ("when was that", "how recent"), or automatically on the 2nd message after | date revealed |
+  | `difficulty_using_device` | diabetes | the meter showed an error, so there's no reading | agent asks for a reading | "I don't have a number". The error is described when asked about the meter or what happened, or automatically on the 2nd message after | difficulty described |
+
+- **Readings** are explicit synthetic demo values set in `scenarios.READING_CONFIG`. They are not clinical targets, and the module gives no treatment or device instructions.
+- **Separate facts:** scenario facts are fixed when the session starts and kept apart from the profile, which is never mutated.
+
+## How one reply is produced
+
+1. Record the agent message and detect signals with keyword rules (a mock; they're tested). A reading counts as *requested* only when a reading word appears together with a question or a request phrase, so "Thanks, I've noted that reading" is not a request. A device question has to name the device; "why/what happened" counts only right after the vague no-reading answer.
+2. Update state from what the agent said. These are small, bounded, authored heuristics, listed in `session.py`.
+3. **Complication rules** run first. When a scenario rule fires, it decides the action deterministically.
+4. If the agent is closing ("goodbye", "take care"), the patient ends the call. A repeat or restatement never blocks a goodbye. If the agent's goodbye triggers a first trigger or reveal, the patient says it and then ends.
+5. Otherwise the **stochastic behavior policy** (`population/behavior_policy.py`) picks the action, using the session's seeded random generator. That generator is seeded from the seed and the patient only, so `normal` and complication runs of the same patient behave identically until the complication triggers. Scenario facts use a separate stream. That generator advances every turn, so the same persona can say different things from run to run. Private profile facts are disclosed only when the policy picks `disclose_concern`.
+6. Turn the action into words: a template in mock mode, or the optional LLM. Then update history, state and disclosed facts.
+
+**Automatic reveal:** when a complication fact comes out automatically, rather than because the agent asked, the patient still answers the agent's actual message in the same reply. That second action is reported as `debug.secondary_action`.
+
+## Debug fields (private: never send them to the agent)
+
+`selected_action`, `secondary_action`, `engine_action` (the coarse 02-brief action), `action_source` (`scenario_rule`, `closing_rule` or `policy`), `scenario_id`, `complication_status` (`not_applicable`, `pending`, `active` or `resolved`), `complication_event`, `disclosed_fact_ids` (cumulative), `new_fact_ids`, `turn_index`, `generation_mode` (`mock`, `llm` or `mock_fallback`), `generation_fallback` (the reason, when there was a fallback), `state_after`, `signals`, `end_reason`, `policy_version`, `policy_top_actions`. There is no chain-of-thought in any field.
+
+**For the evaluator:**
+- **Barrier disclosed:** `engine_action == "disclose_barrier"`, or `private_fact_*` appearing in `new_fact_ids`.
+- **Complication caught:** compare `complication_event` against whether the agent asked.
+
+## Configuration
+
+| Setting | Env var | Default |
+|---|---|---|
+| generation mode | `PATIENT_SIM_MODE` | `mock` |
+| patients file | `PATIENT_SIM_PATIENTS` | `data/generated/patients.json` |
+| LLM model | `PATIENT_SIM_LLM_MODEL` | `claude-opus-5-5` |
+| replies before the session ends | `PATIENT_SIM_MAX_TURNS` | 12 |
+
+You can also call `configure(...)` in code. Each session takes a snapshot of the settings when it starts.
+
+**LLM mode** is optional and needs `pip install anthropic`, plus credentials (`ant auth login`, or set `ANTHROPIC_API_KEY`).
+- **What the LLM gets:** the selected action, the template draft, the facts the patient knows plus facts already released (withheld facts are never included), short persona cues and the last 8 turns.
+- **How it's called:** effort `low`, with server-side refusal fallback enabled.
+- **Checks on its output:** no numbers that aren't in the permitted text, no wording that gives away a withheld fact, and at most 400 characters. On a failure, refusal or error the reply falls back to the template and `generation_fallback` records why.
+- **Reproducibility:** LLM wording isn't reproducible; the chosen actions still are.
+
+## Test results
+
+```bash
+.venv/bin/python -m pytest tests -q
+```
+
+70 passed: 27 simulator tests in `tests/test_patient_simulator.py`, 43 population and policy tests. The simulator tests cover:
+- independent sessions and an unchanged profile;
+- identical mock output for the same seed and messages;
+- variety across seeds;
+- complication timing: automatic reveal on the 2nd message, early reveal when asked;
+- no premature disclosure and no invented numbers;
+- scenario facts staying consistent across turns;
+- compatibility checks, termination, cleanup and invalid IDs;
+- realistic wording: an acknowledged reading, a goodbye that mentions blood sugar, generic "trouble" questions, and the agreed example running verbatim;
+- LLM mode with a fake client: only permitted facts are sent, plus each fallback path.
+
+**LLM mode has only been tested against a fake client; the real API has not been called.** The project had no existing LLM provider setup, so the optional path uses the Anthropic Python SDK, with `claude-opus-5-5` as a configurable default.
+
+## Limitations
+
+- **Uncalibrated heuristics:** policy probabilities, state updates and persona wording are authored and not fitted to real conversations.
+- **Brittle message analysis:** signals and topics come from keyword rules. Unusual wording can be missed (for example, a reading request that never says "reading", "sugar" or "glucose").
+- **Patients don't volunteer readings:** the reading complications only start when the agent asks for a reading.
+- **Repetitive templates:** wording repeats over long calls, and answers to off-topic questions are generic.
+- **One reading type:** only glucose is implemented, so only diabetes profiles are compatible with the three complications.
+- **Memory only:** sessions live in memory, are lost on restart, and are protected by a lock but not built for many processes.

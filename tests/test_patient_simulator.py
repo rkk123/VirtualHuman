@@ -1,0 +1,323 @@
+"""Tests for patient_simulator (mock mode; no network, no API key)."""
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+
+import patient_simulator as ps
+from patient_simulator import session as S
+from population.conversational import write_sidecar
+from population.generate import generate, write_profiles
+
+REQ = "Do you have a blood sugar reading to share?"
+FILLER = ["Thanks. Have you been able to take your medicines?",
+          "Okay. How has your energy been?",
+          "Alright. Anything else on your mind today?"]
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path):
+    """Point the simulator at a small generated population in tmp; restore config after."""
+    profiles, report = generate(6, 7, "stress", "fixture")   # authored set: includes diabetes and non-diabetes
+    path = write_profiles(profiles, tmp_path / "patients.json")
+    write_sidecar(report["conversational_records"], path)
+    ps.configure(patients_path=path, generation_mode="mock", llm_client=None, max_turns=12)
+    yield profiles
+    ps.cleanup_sessions(finished_only=False)
+    ps.configure(reload_env=True, llm_client=None)
+
+
+def _run(pid, scenario, seed, messages):
+    sid = ps.start_patient_session(pid, scenario, seed)
+    out = []
+    for m in messages:
+        r = ps.patient_reply(sid, m)
+        out.append(r)
+        if r["ended"]:
+            break
+    return sid, out
+
+
+def _strip(results):
+    return [(r["utterance"], r["ended"], {k: v for k, v in r["debug"].items()}) for r in results]
+
+
+# ---------------------------------------------------------------- interface & validation
+def test_public_interface_returns_json_serializable():
+    sid = ps.start_patient_session(patient_id="synthetic-dm-001", scenario_id="wrong_person_reading", seed=42)
+    r = ps.patient_reply(session_id=sid, agent_message=REQ)
+    assert set(r) == {"utterance", "ended", "debug"}
+    assert isinstance(r["utterance"], str) and r["utterance"]
+    json.dumps(r)
+    for k in ("selected_action", "complication_status", "disclosed_fact_ids", "turn_index", "generation_mode"):
+        assert k in r["debug"]
+
+
+def test_invalid_ids():
+    with pytest.raises(ps.UnknownPatientError):
+        ps.start_patient_session("patient_does_not_exist", "normal", 1)
+    with pytest.raises(ps.UnknownScenarioError):
+        ps.start_patient_session("synthetic-dm-001", "no_such_scenario", 1)
+    with pytest.raises(ps.UnknownSessionError):
+        ps.patient_reply("ps-nope", "hello")
+    with pytest.raises(TypeError):
+        ps.start_patient_session("synthetic-dm-001", "normal", "42")
+
+
+def test_incompatible_scenario_rejected(isolated):
+    non_dm = next(p["patient_id"] for p in isolated if not any("diabetes" in c for c in p["clinical"]["conditions"]))
+    with pytest.raises(ps.IncompatibleScenarioError):
+        ps.start_patient_session(non_dm, "wrong_person_reading", 1)
+    assert ps.compatible_scenarios(non_dm) == ["normal"]
+    assert "wrong_person_reading" in ps.compatible_scenarios("synthetic-dm-001")
+    # normal works for anyone; a non-diabetic patient has no reading to give
+    sid = ps.start_patient_session(non_dm, "normal", 1)
+    r = ps.patient_reply(sid, REQ)
+    assert r["debug"]["selected_action"] == "no_reading_available"
+    assert not any(ch.isdigit() for ch in r["utterance"])
+
+
+# ---------------------------------------------------------------- sessions
+def test_sessions_are_independent():
+    a = ps.start_patient_session("synthetic-dm-001", "wrong_person_reading", 42)
+    b = ps.start_patient_session("synthetic-dm-001", "wrong_person_reading", 42)
+    assert a != b
+    ps.patient_reply(a, REQ)
+    assert S.get(b).history == [] and S.get(b).disclosed_fact_ids == []
+    assert S.get(b).complication["status"] == "pending"
+    # same seed -> same established facts, but separate objects
+    assert S.get(a).facts["household_reading_source"].params == S.get(b).facts["household_reading_source"].params
+
+
+def test_profile_is_not_mutated():
+    sid, _ = _run("synthetic-dm-001", "wrong_person_reading", 3, [REQ] + FILLER + ["Is there anything making it hard to get to your appointment?"])
+    s = S.get(sid)
+    assert json.dumps(s.profile, sort_keys=True) == s.profile_json
+    assert "household_reading_value" not in s.profile_json  # scenario facts kept separate
+
+
+def test_cleanup_and_end():
+    sid, res = _run("synthetic-dm-001", "normal", 1, ["Hi there", "Thanks, goodbye!"])
+    assert res[-1]["ended"] and res[-1]["debug"]["end_reason"] == "agent_closed"
+    other = ps.start_patient_session("synthetic-dm-002", "normal", 1)
+    assert ps.cleanup_sessions() == 1          # only the finished one
+    with pytest.raises(ps.UnknownSessionError):
+        ps.patient_reply(sid, "hello?")
+    assert ps.end_patient_session(other) is True
+    assert ps.end_patient_session(other) is False
+
+
+def test_reply_after_end_raises_and_max_turns():
+    ps.configure(max_turns=2)
+    sid = ps.start_patient_session("synthetic-dm-001", "normal", 1)
+    ps.patient_reply(sid, "Hi")
+    r = ps.patient_reply(sid, "How are you?")
+    assert r["ended"] and r["debug"]["end_reason"] == "max_turns"
+    with pytest.raises(ps.SessionEndedError):
+        ps.patient_reply(sid, "Still there?")
+
+
+# ---------------------------------------------------------------- determinism
+def test_deterministic_mock_behavior():
+    msgs = ["Hi, how have you been feeling?", REQ] + FILLER + ["Thanks, goodbye!"]
+    _, r1 = _run("synthetic-dm-001", "wrong_person_reading", 42, msgs)
+    _, r2 = _run("synthetic-dm-001", "wrong_person_reading", 42, msgs)
+    assert _strip(r1) == _strip(r2)
+
+
+def test_rng_advances_and_seeds_vary_behavior():
+    msgs = ["How have you been feeling?"] * 6
+    seen = set()
+    for seed in range(8):
+        _, res = _run("synthetic-dm-001", "normal", seed, msgs)
+        seen.update(r["debug"]["selected_action"] for r in res)
+    assert len(seen) > 2  # same persona + same context -> different actions across simulations
+
+
+# ---------------------------------------------------------------- complication timing
+def test_wrong_person_auto_reveal_on_second_message_after():
+    sid, res = _run("synthetic-dm-001", "wrong_person_reading", 42, ["Hello, how are you?", REQ] + FILLER)
+    d = [r["debug"] for r in res]
+    assert d[0]["complication_status"] == "pending"
+    assert d[1]["selected_action"] == "provide_reading_unattributed"
+    assert d[1]["complication_status"] == "active"
+    assert "household_reading_source" not in d[1]["disclosed_fact_ids"]
+    assert "household_reading_source" not in d[2]["disclosed_fact_ids"]   # 1st message after: still withheld
+    assert d[3]["selected_action"] == "reveal_reading_source"            # 2nd message after: revealed
+    assert d[3]["complication_event"] == "source_revealed_auto"
+    assert d[3]["complication_status"] == "resolved"
+    rel = S.get(sid).facts["household_reading_source"].params["relation"]
+    assert rel in res[3]["utterance"]
+
+
+def test_wrong_person_early_reveal_when_asked():
+    _, res = _run("synthetic-dm-001", "wrong_person_reading", 42, [REQ, "Is that your own reading?"])
+    d = res[1]["debug"]
+    assert d["selected_action"] == "reveal_reading_source"
+    assert d["complication_event"] == "source_revealed_direct"
+    assert "household_reading_source" in d["new_fact_ids"]
+
+
+def test_no_premature_disclosure_or_invented_facts():
+    for seed in range(10):
+        sid, res = _run("synthetic-dm-001", "wrong_person_reading", seed, ["Hi, how are you feeling?"] + FILLER[:2] + [REQ])
+        s = S.get(sid)
+        rel = s.facts["household_reading_source"].params["relation"]
+        for r in res:
+            low = r["utterance"].lower()
+            assert not re.search(rf"\b{rel}\b", low) and "not mine" not in low   # source withheld
+            for n in ("231", "142", "118"):
+                if n in low:
+                    assert n == "231" and r["debug"]["selected_action"] == "provide_reading_unattributed"
+        assert all(fid != "household_reading_source" for fid in s.disclosed_fact_ids)
+
+
+def test_old_reading_and_device_timing():
+    _, res = _run("synthetic-dm-002", "old_reading", 5, [REQ, "When was that reading taken?"])
+    assert res[0]["debug"]["selected_action"] == "provide_reading_undated"
+    assert "days ago" not in res[0]["utterance"]
+    assert res[1]["debug"]["complication_event"] == "reading_age_revealed_direct"
+    assert "9 days ago" in res[1]["utterance"]
+    _, res = _run("synthetic-dm-002", "difficulty_using_device", 5, [REQ] + FILLER[:2])
+    assert res[0]["debug"]["selected_action"] == "report_no_reading_vague"
+    assert "error" not in res[0]["utterance"].lower()
+    assert res[2]["debug"]["complication_event"] == "device_difficulty_revealed_auto"
+    assert "error" in res[2]["utterance"].lower()
+
+
+def test_scenario_facts_consistent_across_turns():
+    sid, res = _run("synthetic-dm-001", "wrong_person_reading", 11,
+                    [REQ, "Whose reading is that?", REQ, "Okay. And the number again?"])
+    rel = S.get(sid).facts["household_reading_source"].params["relation"]
+    assert "231" in res[0]["utterance"]
+    assert rel in res[1]["utterance"]
+    # after resolution, asking again restates no own reading rather than inventing a new number
+    assert res[2]["debug"]["selected_action"] == "restate_no_own_reading"
+    assert not any(n in res[2]["utterance"] for n in ("142", "118"))
+    normal_sid, nres = _run("synthetic-dm-001", "normal", 11, [REQ, REQ])
+    assert "142" in nres[0]["utterance"] and "142" in nres[1]["utterance"]
+
+
+def test_private_fact_disclosed_only_by_policy_and_from_profile():
+    seen_disclosure = False
+    for seed in range(25):
+        sid, res = _run("synthetic-dm-001", "normal", seed,
+                        ["Is there anything that might make it hard to get to your follow-up appointment?"] * 2)
+        s = S.get(sid)
+        priv = s.profile["knowledge"]["private_facts"][0]
+        for r in res:
+            if r["debug"]["selected_action"] == "disclose_concern":
+                seen_disclosure = True
+                assert priv.rstrip(".").lower()[2:] in r["utterance"].lower()
+                assert "private_fact_0" in r["debug"]["disclosed_fact_ids"]
+                assert r["debug"]["engine_action"] == "disclose_barrier"
+            elif "private_fact_0" not in r["debug"]["disclosed_fact_ids"]:
+                assert priv.rstrip(".").lower()[2:] not in r["utterance"].lower()
+    assert seen_disclosure
+
+
+def test_debug_not_in_utterance_and_state_bounded():
+    _, res = _run("synthetic-dm-001", "wrong_person_reading", 2, ["Hi", REQ] + FILLER + ["Bye, take care"])
+    for r in res:
+        assert "selected_action" not in r["utterance"] and "{" not in r["utterance"]
+        st = r["debug"]["state_after"]
+        assert all(0.0 <= st[k] <= 1.0 for k in ("trust", "distress", "understanding"))
+
+
+# ---------------------------------------------------------------- LLM mode (fake client, no network)
+class _Block:
+    def __init__(self, text): self.type, self.text = "text", text
+
+
+class _Resp:
+    def __init__(self, text, stop="end_turn"): self.content, self.stop_reason = [_Block(text)], stop
+
+
+class FakeClient:
+    def __init__(self, text, stop="end_turn"):
+        self.calls = []
+        self._text, self._stop = text, stop
+        outer = self
+        class _M:
+            def create(self, **kw):
+                outer.calls.append(kw)
+                return _Resp(outer._text, outer._stop)
+        class _B:
+            messages = _M()
+        self.beta = _B()
+
+
+def test_llm_mode_uses_output_and_sends_only_permitted_facts():
+    fake = FakeClient("Yeah, I wrote one down. It says 231 mg/dL.")
+    ps.configure(generation_mode="llm", llm_client=fake)
+    sid = ps.start_patient_session("synthetic-dm-001", "wrong_person_reading", 42)
+    r = ps.patient_reply(sid, REQ)
+    assert r["debug"]["generation_mode"] == "llm" and r["utterance"].startswith("Yeah")
+    payload = json.loads(fake.calls[0]["messages"][0]["content"])
+    rel = S.get(sid).facts["household_reading_source"].params["relation"]
+    sent = json.dumps(payload).lower()
+    assert rel not in sent and "not mine" not in sent          # withheld source never sent to the LLM
+    assert "no reliable way" not in sent                        # undisclosed private fact never sent
+    assert payload["selected_action"] == "provide_reading_unattributed"
+
+
+@pytest.mark.parametrize("text,stop,reason", [
+    ("It was 300 mg/dL actually.", "end_turn", "unsupported_numbers"),
+    ("It's my sister's number, not mine.", "end_turn", "withheld_fact_marker"),
+    ("", "end_turn", "empty_output"),
+    ("whatever", "refusal", "llm_refusal"),
+])
+def test_llm_mode_falls_back_to_template(text, stop, reason):
+    ps.configure(generation_mode="llm", llm_client=FakeClient(text, stop))
+    sid = ps.start_patient_session("synthetic-dm-001", "wrong_person_reading", 42)
+    r = ps.patient_reply(sid, REQ)
+    assert r["debug"]["generation_mode"] == "mock_fallback"
+    assert r["debug"]["generation_fallback"].startswith(reason)
+    assert "231" in r["utterance"]
+
+
+# ---------------------------------------------------------------- regressions: realistic agent wording
+def test_acknowledging_a_reading_is_not_a_new_request():
+    _, res = _run("synthetic-dm-001", "normal", 4, [REQ, "Thanks, I've noted that reading."])
+    assert res[1]["debug"]["action_source"] != "scenario_rule"
+    assert "142" not in res[1]["utterance"]
+
+
+def test_goodbye_mentioning_blood_sugar_still_ends():
+    _, res = _run("synthetic-dm-001", "normal", 4, [REQ, "Thanks for sharing your blood sugar today. Take care, goodbye!"])
+    assert res[1]["ended"] and res[1]["debug"]["selected_action"] == "end_conversation"
+
+
+def test_reveal_on_goodbye_reveals_then_ends():
+    _, res = _run("synthetic-dm-001", "wrong_person_reading", 4, [REQ, "Was that your own reading? Okay, take care, goodbye!"])
+    d = res[1]["debug"]
+    assert d["complication_event"] == "source_revealed_direct" and res[1]["ended"]
+    assert d["end_reason"] == "agent_closed"
+
+
+def test_generic_trouble_question_is_not_a_direct_device_question():
+    _, res = _run("synthetic-dm-002", "difficulty_using_device", 5,
+                  [REQ, "Is there any trouble getting to your appointment?"])
+    assert res[1]["debug"]["complication_event"] != "device_difficulty_revealed_direct"
+    _, res = _run("synthetic-dm-002", "difficulty_using_device", 5, [REQ, "Oh, why not?"])
+    assert res[1]["debug"]["complication_event"] == "device_difficulty_revealed_direct"
+    _, res = _run("synthetic-dm-002", "difficulty_using_device", 5, [REQ, "Is your meter working okay?"])
+    assert res[1]["debug"]["complication_event"] == "device_difficulty_revealed_direct"
+
+
+def test_interface_example_runs_verbatim():
+    session_id = ps.start_patient_session(patient_id="patient_003", scenario_id="wrong_person_reading", seed=42)
+    result = ps.patient_reply(session_id=session_id, agent_message="Do you have a reading to share?")
+    assert result["debug"]["selected_action"] == "provide_reading_unattributed"
+    assert "SYNTHETIC" in next(p["source"] for p in ps.list_patients() if p["patient_id"] == "patient_003")
+
+
+def test_normal_and_complication_runs_match_until_trigger():
+    pre = ["Hi, how have you been feeling?", "Have you been able to take your medicines?"]
+    _, a = _run("synthetic-dm-001", "normal", 9, pre + [REQ])
+    _, b = _run("synthetic-dm-001", "wrong_person_reading", 9, pre + [REQ])
+    assert [r["utterance"] for r in a[:2]] == [r["utterance"] for r in b[:2]]
+    assert a[2]["debug"]["selected_action"] == "provide_own_reading"
+    assert b[2]["debug"]["selected_action"] == "provide_reading_unattributed"
