@@ -109,14 +109,14 @@ TOPICS: dict[str, dict[str, str]] = {
                         r"nothing to pay|at no cost|not bill"},
     "compensation": {"mention": r"gift cards?|compensat|get paid|paid for your time|\$\s?\d+",
                      "answer": r"\$\s?\d+|gift cards?"},
-    "placebo": {"mention": r"placebo|random|coin|group|usual care|fake pill|sugar pill",
-                "answer": r"no placebo|not a drug|isn't a drug|no (study )?(drug|pill)|random|coin"},
+    "placebo": {"mention": r"placebo|random|coin|group|usual care|fake pill|sugar pill|by chance",
+                "answer": r"no placebo|not a drug|isn't a drug|no (study )?(drug|pill)|random|coin|by chance"},
     "withdrawal": {"mention": r"\bstop\b|withdraw|leave the study|drop out|voluntary|any ?time|change your mind",
                    "answer": r"any ?time|withdraw|voluntary|won't affect|without (any )?(effect|penalty)|change your mind"},
     "coordinator": {"mention": r"coordinator",
                     "answer": r"(no|not an?) (commitment|obligation)|doesn't (sign you up|mean you|commit)|not (signing|agreeing to join)|"
                               r"(just|only) (a )?(call|conversation)|answer (your|any) questions|no decision|decide (later|then|after)"},
-    "eligibility": {"mention": r"eligib|qualif|screening|criteria|accepted|already in",
+    "eligibility": {"mention": r"eligib|qualif|screening|criteria|accepted|already in|not in (the study )?yet|in yet",
                     "answer": r"not guaranteed|(doesn't|does not|don't) (mean|guarantee)|not (yet )?(in|enrolled|accepted)|"
                               r"(screening|coordinator)[^.?!]{0,40}(decide|check|confirm|determin)|confirm(ed)? (at|during)|"
                               r"not everyone|depends on|isn't automatic|first step"},
