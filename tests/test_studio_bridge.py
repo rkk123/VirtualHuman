@@ -75,19 +75,60 @@ class ConnectorTest(unittest.TestCase):
 
 
 class ServeTest(unittest.TestCase):
-    def test_mock_run_is_saved_and_served(self):
+    def run_saved(self, *args):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(serve, "RESULTS", Path(d)):
-            r = serve.run_one("improved", "patient_003", "normal")
-            self.assertEqual(r["agent"], "improved")
-            self.assertIn("evaluation", r)
+            r = serve.run_one(*args)
+            files = list(Path(d).glob("*.json"))
             runs = serve.saved_runs()
-            self.assertEqual(len(runs), 1)
-            self.assertNotIn("private", runs[0])
-            self.assertIsInstance(runs[0]["disclosed"], list)
+        self.assertEqual(len(files), 1)
+        self.assertEqual(len(runs), 1)
+        self.assertNotIn("private", runs[0])
+        self.assertIsInstance(runs[0]["disclosed"], list)
+        return r, files[0].name
+
+    def test_scripted_run_matches_run_simulation_shape(self):
+        r, name = self.run_saved("improved", "patient_003", "trial_transportation_barrier")
+        self.assertEqual(r["agent"], "improved")
+        self.assertEqual((r["patient_id"], r["scenario_id"]), ("patient_003", "trial_transportation_barrier"))
+        self.assertIn("patient_debug", r["private"])
+        self.assertIn("overall", r["evaluation"])
+        self.assertIn("patient_generation_mode", r)
+        self.assertTrue(name.endswith(".json") and "-improved-" in name)
+
+    def test_responsive_recruitment_run(self):
+        r, _ = self.run_saved("responsive", "patient_003", "study_recruitment")
+        self.assertEqual(r["scenario_id"], "study_recruitment")
+        self.assertEqual(r["mode"], "mock")
+        self.assertIn("study_id", r["study"])
+        self.assertEqual(r["max_turns"], 12)
+        self.assertGreater(len(r["transcript"]), 2)
+        self.assertIn("evaluation", r)
+
+    def test_unsupported_case_falls_back_to_a_supported_one(self):
+        r, _ = self.run_saved("basic", "patient_001", "normal")
+        self.assertEqual((r["patient_id"], r["scenario_id"]), ("patient_003", "trial_transportation_barrier"))
+
+    def test_catalog_lists_agents_and_cases(self):
+        c = serve.catalog()
+        agents = {a["agent"]: a for a in c["agents"]}
+        self.assertEqual(set(agents), {"basic", "improved", "responsive", "elevenlabs"})
+        self.assertEqual(agents["elevenlabs"]["mode"], "live")
+        self.assertIn("patient_003", agents["responsive"]["cases"])
+        self.assertEqual(set(sum(agents["responsive"]["cases"].values(), [])), {"study_recruitment"})
+        ids = {s["scenario_id"] for s in c["scenarios"]}
+        self.assertIn("study_recruitment", ids)
 
     def test_unknown_agent(self):
         with self.assertRaises(ValueError):
             serve.target_for("nope")
+        with self.assertRaises(ValueError):
+            serve.run_one("nope")
+
+    def test_elevenlabs_connector_meets_target_contract(self):
+        from virtualhuman.connectors import TargetAgent
+        for name in ("start", "send_message", "close"):
+            self.assertTrue(callable(getattr(ElevenLabsConnector, name)))
+            self.assertIn(name, TargetAgent.__dict__)
 
 
 if __name__ == "__main__":

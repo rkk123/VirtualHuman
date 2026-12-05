@@ -1,8 +1,7 @@
-# The mock demo and unit tests use only the Python standard library.
+# The original --mock demo uses only the standard library.
+# Integrated patient simulator, population tools, and combined test suite.
 pydantic>=2
 pandas
 pytest
-# optional: LLM wording for patient replies (PATIENT_SIM_MODE=llm)
-# anthropic
-# optional: ElevenLabs agent runs from Studio (studio/elevenlabs_connector.py)
-# websockets
+# Optional LLM wording for patient replies (PATIENT_SIM_MODE=llm): anthropic
+# Optional ElevenLabs agent runs from Studio (studio/elevenlabs_connector.py): websockets

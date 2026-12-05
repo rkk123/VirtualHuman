@@ -3,11 +3,14 @@
     python -m studio.serve            # then open http://localhost:8787
 
 Studio's agent pages get a "Run against virtual patients" panel. A click runs
-Krishna's simulation loop (virtualhuman.simulator.run_simulation) with:
-  - the target agent: a scripted mock (basic / improved) or the ElevenLabs agent
+the simulation loop (virtualhuman.simulator.run_simulation) the same way
+run_simulation.py does, with:
+  - the target agent: a mock from main (basic / improved scripted outreach,
+    responsive rule-based recruitment harness) or the ElevenLabs agent
     (studio/elevenlabs_connector.py, text-only chat, uses ElevenLabs credits),
-  - the patient: Svetlana's patient_simulator (falls back to virtualhuman.mock_patient),
-  - the rubric: evaluations/clinical_trial.json via virtualhuman.evaluator.
+  - the patient: patient_simulator (falls back to virtualhuman.mock_patient),
+  - the evaluator: virtualhuman.study_evaluator for study_recruitment, otherwise
+    evaluations/clinical_trial.json via virtualhuman.evaluator.
 Each run is saved to results/ in the same JSON shape run_simulation.py writes,
 and /runs.js serves every saved run to the page.
 
@@ -31,6 +34,9 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB = Path(__file__).resolve().parent / "web"
 RESULTS = ROOT / "results"
 DEMO_AGENT_ID = "agent_6301m92jfx2de3d942w4w8mtqpjr"  # GLYDE-2 check-in (Sam), the demo agent
+RECRUITMENT = "study_recruitment"
+SCRIPTED = ("basic", "improved")
+AGENTS = SCRIPTED + ("responsive", "elevenlabs")
 
 
 def load_env(path=ROOT / ".env"):
@@ -44,49 +50,103 @@ def load_env(path=ROOT / ".env"):
             os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
+def rubric():
+    return json.loads((ROOT / "evaluations" / "clinical_trial.json").read_text(encoding="utf-8"))
+
+
 def patient_module():
+    """(module, name, generation mode): patient_simulator configured from the environment, else the mock."""
     try:
         import patient_simulator
-        return patient_simulator, "patient_simulator"
-    except Exception:  # missing optional deps (pydantic) -> Krishna's standalone mock
-        return mock_patient, "virtualhuman.mock_patient"
+        config = patient_simulator.configure(reload_env=True)
+        return patient_simulator, "patient_simulator", ("template" if config.generation_mode == "mock" else "llm")
+    except ModuleNotFoundError:  # missing optional deps (pydantic) -> the standalone mock patient
+        return mock_patient, "virtualhuman.mock_patient", "deterministic_mock"
+
+
+def agent_cases(agent, mod, source):
+    """{patient_id: [scenario_id, ...]} the agent can run, mirroring run_simulation.py's checks."""
+    sc = rubric()
+    scripted = {sc["patient_id"]: [sc["scenario_id"]]}
+    if source != "patient_simulator":
+        return scripted if agent in SCRIPTED + ("elevenlabs",) else {}
+    recruit = {c["patient_id"]: [c["scenario_id"]] for c in mod.list_demo_cases() if c["scenario_id"] == RECRUITMENT}
+    if agent in SCRIPTED:
+        return scripted
+    if agent == "responsive":
+        return recruit
+    # ElevenLabs: any patient/scenario the simulator supports
+    return {p["patient_id"]: list(p["compatible_scenarios"]) for p in mod.list_patients()}
 
 
 def catalog():
-    mod, name = patient_module()
-    if name == "patient_simulator":
-        return {"source": name, "patients": mod.list_patients(), "scenarios": mod.list_scenarios()}
-    sc = json.loads((ROOT / "evaluations" / "clinical_trial.json").read_text(encoding="utf-8"))
-    return {"source": name,
-            "patients": [{"patient_id": sc["patient_id"], "display_name": "Maria (mock)", "compatible_scenarios": [sc["scenario_id"]]}],
-            "scenarios": [{"scenario_id": sc["scenario_id"], "description": "Maria, transportation and cost barriers"}]}
+    mod, source, gen = patient_module()
+    sc = rubric()
+    if source == "patient_simulator":
+        patients, scenarios = mod.list_patients(), mod.list_scenarios()
+    else:
+        patients = [{"patient_id": sc["patient_id"], "display_name": "Maria (mock)", "compatible_scenarios": [sc["scenario_id"]]}]
+        scenarios = [{"scenario_id": sc["scenario_id"], "description": "Maria, transportation and cost barriers"}]
+    agents = [{"agent": a, "mode": "live" if a == "elevenlabs" else "mock", "cases": agent_cases(a, mod, source)}
+              for a in AGENTS]
+    return {"source": source, "generation_mode": gen, "patients": patients, "scenarios": scenarios, "agents": agents}
 
 
-def target_for(agent, agent_id=None):
-    if agent in ("basic", "improved"):
+def target_for(agent, agent_id=None, briefing=None):
+    if agent in SCRIPTED:
         return MockConnector(agent), "mock"
+    if agent == "responsive":
+        from patient_simulator.dev.responsive_test_agent import ResponsiveTestAgent
+        if briefing is None:
+            raise ValueError("the responsive agent needs a study_recruitment briefing")
+        return ResponsiveTestAgent(briefing["referral_note"]["name"]), "mock"
     if agent == "elevenlabs":
         from studio.elevenlabs_connector import ElevenLabsConnector
         return ElevenLabsConnector(agent_id or os.environ.get("ELEVENLABS_AGENT_ID") or DEMO_AGENT_ID), "live"
-    raise ValueError("agent must be basic, improved or elevenlabs")
+    raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
 
 
-def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, max_turns=6):
-    rubric = json.loads((ROOT / "evaluations" / "clinical_trial.json").read_text(encoding="utf-8"))
-    mod, source = patient_module()
-    if source != "patient_simulator":
-        patient_id, scenario_id = rubric["patient_id"], rubric["scenario_id"]
-    target, mode = target_for(agent, agent_id)
-    result = run_simulation(target, mod, patient_id=patient_id or rubric["patient_id"],
-                            scenario_id=scenario_id or "normal", seed=int(seed), max_turns=int(max_turns), mode=mode)
+def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, max_turns=None):
+    if agent not in AGENTS:
+        raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
+    sc = rubric()
+    mod, source, gen = patient_module()
+    cases = agent_cases(agent, mod, source)
+    if not patient_id or patient_id not in cases:
+        patient_id = next(iter(cases), None)
+    if patient_id is None:
+        raise ValueError(f"no patients available for agent {agent!r}")
+    if not scenario_id or scenario_id not in cases[patient_id]:
+        scenario_id = cases[patient_id][0]
+    recruitment = scenario_id == RECRUITMENT
+    if agent == "responsive" and not recruitment:
+        raise ValueError("the responsive agent runs only the study_recruitment scenario")
+    max_turns = int(max_turns) if max_turns else (12 if recruitment else 6)
+    briefing = mod.get_agent_briefing(patient_id) if recruitment else None
+
+    target, mode = target_for(agent, agent_id, briefing)
+    result = run_simulation(target, mod, patient_id=patient_id, scenario_id=scenario_id,
+                            seed=int(seed), max_turns=max_turns, mode=mode)
     result["agent"] = "elevenlabs-sam" if agent == "elevenlabs" else agent
-    result["patient_source"] = source
+    result["patient_simulator"] = mod.__name__
+    result["patient_generation_mode"] = gen
     if agent == "elevenlabs":
         result["elevenlabs"] = {"agent_id": target.agent_id, "conversation_id": target.conversation_id}
-    result["evaluation"] = evaluate(result["transcript"], rubric)
+    debug = result["private"]["patient_debug"]
+    if recruitment:
+        from virtualhuman.study_evaluator import evaluate_recruitment
+        study = briefing["study"]
+        result["study"] = {"study_id": study["study_id"], "version": study["version"]}
+        result["max_turns"] = max_turns
+        result["evaluation"] = evaluate_recruitment(result["transcript"], study, debug, patient_id)
+    else:
+        integrated = source == "patient_simulator" and (patient_id, scenario_id) == (sc["patient_id"], sc["scenario_id"])
+        result["evaluation"] = evaluate(result["transcript"], sc, patient_debug=debug if integrated else None)
+
     RESULTS.mkdir(exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    path = RESULTS / f"{mode}-{result['agent']}-{stamp}-{uuid4().hex}.json"
+    prefix = "live" if mode == "live" else ("mock" if source != "patient_simulator" else f"virtual-patient-{gen}")
+    path = RESULTS / f"{prefix}-{result['agent']}-{stamp}-{uuid4().hex}.json"
     with path.open("x", encoding="utf-8") as f:
         json.dump(result, f, indent=2, ensure_ascii=False, allow_nan=False)
         f.write("\n")
@@ -150,7 +210,7 @@ class Handler(SimpleHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
             req = json.loads(self.rfile.read(n) or b"{}")
             r = run_one(req.get("agent", "improved"), req.get("patient_id"), req.get("scenario_id"),
-                        req.get("seed", 42), req.get("agent_id"))
+                        req.get("seed", 42), req.get("agent_id"), req.get("max_turns"))
             return self._json(r)
         except Exception as e:  # report to the page; never echo credentials
             return self._json({"error": f"{type(e).__name__}: {e}"}, 500)

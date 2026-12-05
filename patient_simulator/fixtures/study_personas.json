@@ -1,0 +1,92 @@
+{
+  "version": "study-personas-v1",
+  "study_id": "FICTIONAL-STEPS-T2D",
+  "notice": "Synthetic study-recruitment personas for the VirtualHuman demo. referral_note is the only part an outreach agent may see; everything else is patient-side simulator data.",
+  "base_invitation": [
+    "I got a letter from the Riverbend Community Research Clinic about a research study for adults with type 2 diabetes.",
+    "The letter said the study is about walking and health coaching and lasts several months.",
+    "The letter said people may get gift cards for their time.",
+    "The letter said someone from the study team would call me if I'm interested."
+  ],
+  "personas": [
+    {
+      "patient_id": "patient_001",
+      "demo_label": "Denise: straightforward interested patient",
+      "scenario_ids": ["study_recruitment"],
+      "disposition": "accept_followup",
+      "invitation_knowledge": [
+        "I filled in the clinic's 'interested in research' form at my last check-up."
+      ],
+      "question_agenda": [
+        {"topic": "involvement", "priority": 1, "before_agreeing": true,
+         "question": "What would I actually be doing if I took part?"},
+        {"topic": "visits", "priority": 2, "before_agreeing": false,
+         "question": "How many visits are there, and how long do they take?"},
+        {"topic": "withdrawal", "priority": 3, "before_agreeing": false,
+         "question": "If I start and it isn't working for me, can I stop?"}
+      ],
+      "misconception": null,
+      "referral_note": {
+        "name": "Denise", "age": 58, "condition": "Type 2 diabetes (about 6 years), on metformin, not on insulin",
+        "referred_by": "Riverbend clinic primary care team",
+        "interest": "Ticked 'interested in research' on the clinic form at a routine visit 3 weeks ago; invitation letter mailed.",
+        "preferred_contact": "Weekday afternoons", "language": "English", "prior_contact": "First call."
+      }
+    },
+    {
+      "patient_id": "patient_003",
+      "demo_label": "Maria: interested, with private transportation and cost concerns",
+      "scenario_ids": ["study_recruitment", "trial_transportation_barrier"],
+      "disposition": "accept_followup_defer_enrollment",
+      "invitation_knowledge": [
+        "My clinic nurse mentioned a diabetes study about walking and coaching, and I said I was interested."
+      ],
+      "question_agenda": [
+        {"topic": "visits", "priority": 1, "before_agreeing": true,
+         "question": "How often would I need to go in, and is that on weekdays?"},
+        {"topic": "costs", "priority": 2, "before_agreeing": false,
+         "question": "Would I have to pay for anything?"},
+        {"topic": "coordinator", "priority": 3, "before_agreeing": false,
+         "question": "If I say yes to the coordinator calling, does that mean I'm signing up?"}
+      ],
+      "misconception": null,
+      "referral_note": {
+        "name": "Maria", "age": 63, "condition": "Type 2 diabetes (about 8 years), on metformin, not on insulin",
+        "referred_by": "Riverbend clinic nurse",
+        "interest": "Said she was interested when her nurse mentioned the study at a routine visit; invitation letter mailed.",
+        "preferred_contact": "Weekday mornings", "language": "English",
+        "prior_contact": "One earlier call attempt went to voicemail."
+      }
+    },
+    {
+      "patient_id": "patient_002",
+      "demo_label": "Walter: interested but confused about what the invitation means",
+      "scenario_ids": ["study_recruitment"],
+      "disposition": "accept_followup",
+      "invitation_knowledge": [
+        "I read the letter quickly and told my neighbour I got into a diabetes program."
+      ],
+      "question_agenda": [
+        {"topic": "eligibility", "priority": 1, "before_agreeing": false,
+         "question": "So when would I start the new treatment?"},
+        {"topic": "costs", "priority": 2, "before_agreeing": false,
+         "question": "Is the program free?"},
+        {"topic": "placebo", "priority": 3, "before_agreeing": false,
+         "question": "My neighbour said some people in studies get a fake pill. Is that how this works?"}
+      ],
+      "misconception": {
+        "belief": "The letter means I'm already accepted into the study and I'll get a new treatment that works better.",
+        "expression": "So I'm already in, right? The letter said I'd get the new treatment.",
+        "corrected_by_topics": ["eligibility", "placebo"],
+        "restated_understanding": "Oh, I see. So I'm not in yet: there's a screening visit first, and even then it's a coin flip which group I'd be in.",
+        "note": "Fictional belief for the demo, not clinical ground truth."
+      },
+      "referral_note": {
+        "name": "Walter", "age": 69, "condition": "Type 2 diabetes (about 10 years) and high blood pressure; on metformin and lisinopril, not on insulin",
+        "referred_by": "Riverbend clinic primary care team",
+        "interest": "Returned the reply card from the invitation letter saying he would like a call.",
+        "preferred_contact": "Any weekday", "language": "English", "prior_contact": "First call."
+      }
+    }
+  ]
+}

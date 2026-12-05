@@ -12,6 +12,7 @@ Go to **Agents** and open an agent. Use **Run against virtual patients** to choo
 | Agent in Studio | What runs |
 |---|---|
 | Outreach agent · basic / improved | Krishna's scripted mock agents (`virtualhuman/agent.py`), free and offline |
+| Outreach agent · responsive | The rule-based study-recruitment harness (`patient_simulator/dev/responsive_test_agent.py`) on the `study_recruitment` scenario, scored by `virtualhuman/study_evaluator.py`. Free and offline. Its page appears once a responsive run is in `results/`. |
 | GLYDE-2 check-in · ElevenLabs (Sam) | `studio/elevenlabs_connector.py`: the ElevenLabs agent in text-only chat. It uses ElevenLabs credits. |
 
 How it fits together:

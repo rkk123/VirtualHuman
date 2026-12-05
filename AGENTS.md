@@ -10,4 +10,4 @@ This hackathon prototype tests a clinical trial outreach agent against synthetic
 
 `run_simulation.py` wires a target from `virtualhuman/connectors.py`, a patient module implementing the session contract, and a rubric from `evaluations/clinical_trial.json`. `virtualhuman/mock_patient.py` provides standalone demo behavior. Capture patient debug under `private` in run artifacts and pass only patient utterance strings to target connectors. Evaluate transcripts against separate scenario ground truth.
 
-Keep the demo credential-free, standard-library-first, and local. Use `python -m unittest discover -s tests -v` to verify changes. Keep credentials out of version control and use explicit mock or live labels.
+Keep the deterministic mock standard-library-only and the integrated template demo credential-free. Install `requirements.txt` and run `python -m pytest tests -q` for the combined suite. Keep credentials out of version control and label the patient backend separately from the mock outreach agent.
