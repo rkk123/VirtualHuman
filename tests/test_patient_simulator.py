@@ -370,3 +370,8 @@ def test_medications_have_real_names_and_are_named_in_answers():
             named = True
             assert "per discharge" not in r["utterance"]  # no instructions recited
     assert named
+
+
+def test_when_did_you_take_it_counts_as_timing_question():
+    _, res = _run("synthetic-dm-002", "old_reading", 5, [REQ, "Is that your own reading, and when did you take it?"])
+    assert res[1]["debug"]["complication_event"] == "reading_age_revealed_direct"

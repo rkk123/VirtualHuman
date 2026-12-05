@@ -62,7 +62,8 @@ _PATTERNS = {
     "asks_reading_source": r"\b(whose|is (that|this|it) (yours|your own|your reading)|your own (reading|number|sugar)|"
                            r"(did|was it) you (who )?(take|check|measure)|who (took|checked|measured)|"
                            r"(from|on) your (own )?meter|was that yours)\b",
-    "asks_reading_time": r"\b(when (was|did|is) (that|this|it|the reading)|what time|how (recent|old)|"
+    "asks_reading_time": r"\b(when (was|did|is) (that|this|it|the reading)|when did you (take|check|do) (it|that|this)|"
+                         r"what time|how (recent|old)|"
                          r"what day|which day|what date|which date|from today|taken today|is that from today|"
                          r"recent reading)\b",
     # Device questions must mention the device itself; generic "trouble"/"problem" (e.g. getting to an
