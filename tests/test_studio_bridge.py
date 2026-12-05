@@ -111,7 +111,8 @@ class ServeTest(unittest.TestCase):
     def test_catalog_lists_agents_and_cases(self):
         c = serve.catalog()
         agents = {a["agent"]: a for a in c["agents"]}
-        self.assertEqual(set(agents), {"basic", "improved", "responsive", "elevenlabs"})
+        self.assertEqual(set(agents), {"basic", "improved", "responsive", "elevenlabs",
+                                       "claude-rushed", "claude-basic", "claude-skilled"})
         self.assertEqual(agents["elevenlabs"]["mode"], "live")
         self.assertIn("patient_003", agents["responsive"]["cases"])
         self.assertEqual(set(sum(agents["responsive"]["cases"].values(), [])), {"study_recruitment"})

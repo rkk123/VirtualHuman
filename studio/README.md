@@ -29,3 +29,13 @@ ElevenLabs setup:
 - Text-only chat needs one of two settings: **conversation overrides** enabled in the agent's Security tab, or `conversation.text_only: true` on the agent.
 
 The public Studio link (the Claude artifact) shows the same pages. It can't run agents, because the page can't reach your machine.
+
+### Claude study-recruitment agents (Svetlana)
+
+| Agent in Studio | What runs |
+|---|---|
+| Study recruiter · Claude · Rushed / Basic / Skilled | `virtualhuman/enrollment_agent.py` on the `study_recruitment` scenario (Denise, Walter, Maria), scored by `virtualhuman/study_evaluator.py`. Same briefing and model; only the guidance differs (rushed is a deliberately weak baseline). |
+
+- **Needs** `ANTHROPIC_API_KEY` in `.env` (or the environment) and `pip install anthropic`; restart Studio after adding it. Without a key the run fails with a clear message.
+- **Cost:** one 7-turn call per click, about 7–14 agent requests (the fixed prompt is cached). Patients use template wording unless `PATIENT_SIM_MODE=llm` is set, which adds about 7 patient requests.
+- The pages show only when Studio runs locally, or once a run exists in `results/`. Each result records the model, turn budget and token usage under `"claude"`.

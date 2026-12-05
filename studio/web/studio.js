@@ -9,25 +9,27 @@ const colorOf = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0
 const ini = (n) => String(n).replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 let cur = {}, src = 'both', timer = null;
 // Agents whose runs came from the simulation backend (results/*.json). Seeded with the two mock runs from 2026-12-05.
-const RUNAG = (() => { const by = {}; for (const r of window.RUNS || []) { if (/^elevenlabs/.test(r.agent)) continue; const id = 'run-' + r.agent; (by[id] = by[id] || { id, name: 'Outreach agent · ' + r.agent, kind: 'runs', vendor: 'Simulation backend · deterministic mock', seeded: true, runs: [] }).runs.push(r); } return Object.values(by); })();
+const RUNAG = (() => { const by = {}; for (const r of window.RUNS || []) { if (/^(elevenlabs|claude-)/.test(r.agent)) continue; const id = 'run-' + r.agent; (by[id] = by[id] || { id, name: 'Outreach agent · ' + r.agent, kind: 'runs', vendor: 'Simulation backend · deterministic mock', seeded: true, runs: [] }).runs.push(r); } return Object.values(by); })();
 const ELAG = [{ id: 'el-glyde', name: 'GLYDE-2 check-in · ElevenLabs (Sam)', kind: 'elevenlabs', endpoint: 'agent_6301m92jfx2de3d942w4w8mtqpjr', vendor: 'ElevenLabs Conversational AI', seeded: true, runs: (window.RUNS || []).filter((r) => /^elevenlabs/.test(r.agent)) }];
+// Svetlana's Claude-powered study-recruitment agents (same briefing and model; only their guidance differs).
+const CLAG = [['claude-rushed', 'Rushed (weak baseline)'], ['claude-basic', 'Basic'], ['claude-skilled', 'Skilled']].map(([k, l]) => ({ id: 'cl-' + k.slice(7), name: 'Study recruiter · Claude · ' + l, kind: 'runs', sim: k, vendor: 'Claude agent · study recruitment', seeded: true, runs: (window.RUNS || []).filter((r) => r.agent === k) }));
 // Running locally (python -m studio.serve): agent pages can run the agent against Svetlana's patient simulator.
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-const simAgent = (a) => (a.kind === 'elevenlabs' ? 'elevenlabs' : a.kind === 'runs' && a.runs && a.runs[0] && /^(basic|improved|responsive)$/.test(a.runs[0].agent) ? a.runs[0].agent : null);
+const simAgent = (a) => (a.sim ? a.sim : a.kind === 'elevenlabs' ? 'elevenlabs' : a.kind === 'runs' && a.runs && a.runs[0] && /^(basic|improved|responsive)$/.test(a.runs[0].agent) ? a.runs[0].agent : null);
 function simPanel(a) { const ag = simAgent(a); if (!LOCAL || !ag) return '';
   return `<div class="card" id="sim"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><div><h3>Run against virtual patients</h3><div class="small dim" id="simsrc">Loading patients…</div></div><div class="row" style="gap:8px;flex-wrap:wrap"><select class="sel" id="simp"></select><select class="sel" id="sims"></select><button class="btn go" id="simgo">Run</button></div></div><div class="small" id="simmsg" style="margin-top:8px"></div></div>`; }
 function bindSim(a) { const ag = simAgent(a); if (!LOCAL || !ag || !$('#sim')) return; let cat = null;
   const cases = (c) => ((c.agents || []).find((x) => x.agent === ag) || {}).cases;
   const fillS = () => { const p = cat.patients.find((x) => x.patient_id === $('#simp').value) || {}, cs = cases(cat), ok = cs ? cs[p.patient_id] || [] : p.compatible_scenarios || cat.scenarios.map((x) => x.scenario_id); $('#sims').innerHTML = cat.scenarios.filter((x) => ok.includes(x.scenario_id)).map((x) => `<option value="${esc(x.scenario_id)}" title="${esc(x.description || '')}">${esc(x.scenario_id.replace(/_/g, ' '))}</option>`).join(''); };
   fetch('/api/catalog').then((r) => r.json()).then((c) => { cat = c; $('#simp').innerHTML = c.patients.filter((p) => !cases(c) || cases(c)[p.patient_id]).map((p) => `<option value="${esc(p.patient_id)}">${esc(p.display_name || p.patient_id)}</option>`).join(''); fillS();
-    $('#simsrc').textContent = (c.source === 'patient_simulator' ? 'Patients from the patient simulator' : 'Patient simulator not installed, using the mock patient') + ' · scored with ' + (ag === 'responsive' ? 'the study fact-sheet evaluator' : ag === 'elevenlabs' ? 'the study evaluator (study recruitment) or the clinical-trial rubric' : 'the clinical-trial rubric') + (ag === 'elevenlabs' ? (c.elevenlabs_key ? ' · live ElevenLabs chat, uses credits' : ' · no ELEVENLABS_API_KEY found') : ' · scripted mock agent'); })
+    $('#simsrc').textContent = (c.source === 'patient_simulator' ? 'Patients from the patient simulator' : 'Patient simulator not installed, using the mock patient') + ' · scored with ' + (ag === 'responsive' || /^claude-/.test(ag) ? 'the study fact-sheet evaluator' : ag === 'elevenlabs' ? 'the study evaluator (study recruitment) or the clinical-trial rubric' : 'the clinical-trial rubric') + (ag === 'elevenlabs' ? (c.elevenlabs_key ? ' · live ElevenLabs chat, uses credits' : ' · no ELEVENLABS_API_KEY found') : /^claude-/.test(ag) ? (c.anthropic_key ? ' · live Claude agent, uses API credits (one 7-turn call per run)' : ' · no ANTHROPIC_API_KEY found') : ' · scripted mock agent'); })
     .catch(() => { $('#simsrc').textContent = 'Local server not reachable.'; });
   $('#simp').onchange = fillS;
-  $('#simgo').onclick = async () => { const b = $('#simgo'); b.disabled = true; $('#simmsg').textContent = ag === 'elevenlabs' ? 'Calling the ElevenLabs agent turn by turn…' : 'Running…';
+  $('#simgo').onclick = async () => { const b = $('#simgo'); b.disabled = true; $('#simmsg').textContent = ag === 'elevenlabs' ? 'Calling the ElevenLabs agent turn by turn…' : /^claude-/.test(ag) ? 'Running a live Claude call, about a minute…' : 'Running…';
     try { const r = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: ag, agent_id: a.endpoint, patient_id: $('#simp').value, scenario_id: $('#sims').value }) }), j = await r.json();
       if (j.error) throw new Error(j.error); sessionStorage.setItem('vh.open', '1'); location.reload(); }
     catch (e) { $('#simmsg').textContent = 'Run failed: ' + e.message; b.disabled = false; } }; }
-const allAgentsX = () => A.allAgents().concat(ELAG, RUNAG);
+const allAgentsX = () => A.allAgents().concat(ELAG, RUNAG, LOCAL ? CLAG : CLAG.filter((a) => a.runs.length));
 const studyById = (id) => A.allStudies().find((s) => s.id === id);
 const agentById = (id) => allAgentsX().find((a) => a.id === id) || { name: id };
 const aName = (id, st) => (st && st.blind ? 'Agent ' + 'ABC'[st.agents.indexOf(id)] : agentById(id).name);

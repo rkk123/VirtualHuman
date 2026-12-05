@@ -36,7 +36,9 @@ RESULTS = ROOT / "results"
 DEMO_AGENT_ID = "agent_6301m92jfx2de3d942w4w8mtqpjr"  # GLYDE-2 check-in (Sam), the demo agent
 RECRUITMENT = "study_recruitment"
 SCRIPTED = ("basic", "improved")
-AGENTS = SCRIPTED + ("responsive", "elevenlabs")
+# Svetlana's Claude-powered study-recruitment agents (virtualhuman/enrollment_agent.py). They call the Anthropic API.
+CLAUDE = ("claude-rushed", "claude-basic", "claude-skilled")
+AGENTS = SCRIPTED + ("responsive", "elevenlabs") + CLAUDE
 
 
 def load_env(path=ROOT / ".env"):
@@ -73,7 +75,7 @@ def agent_cases(agent, mod, source):
     recruit = {c["patient_id"]: [c["scenario_id"]] for c in mod.list_demo_cases() if c["scenario_id"] == RECRUITMENT}
     if agent in SCRIPTED:
         return scripted
-    if agent == "responsive":
+    if agent == "responsive" or agent in CLAUDE:
         return recruit
     # ElevenLabs: any patient/scenario the simulator supports
     return {p["patient_id"]: list(p["compatible_scenarios"]) for p in mod.list_patients()}
@@ -87,12 +89,14 @@ def catalog():
     else:
         patients = [{"patient_id": sc["patient_id"], "display_name": "Maria (mock)", "compatible_scenarios": [sc["scenario_id"]]}]
         scenarios = [{"scenario_id": sc["scenario_id"], "description": "Maria, transportation and cost barriers"}]
-    agents = [{"agent": a, "mode": "live" if a == "elevenlabs" else "mock", "cases": agent_cases(a, mod, source)}
+    agents = [{"agent": a, "mode": "live" if a == "elevenlabs" or a in CLAUDE else "mock", "cases": agent_cases(a, mod, source)}
               for a in AGENTS]
-    return {"source": source, "generation_mode": gen, "patients": patients, "scenarios": scenarios, "agents": agents}
+    from virtualhuman.enrollment_agent import has_api_credentials
+    return {"source": source, "generation_mode": gen, "patients": patients, "scenarios": scenarios, "agents": agents,
+            "anthropic_key": has_api_credentials()}
 
 
-def target_for(agent, agent_id=None, briefing=None):
+def target_for(agent, agent_id=None, briefing=None, patient_id=None):
     if agent in SCRIPTED:
         return MockConnector(agent), "mock"
     if agent == "responsive":
@@ -103,6 +107,11 @@ def target_for(agent, agent_id=None, briefing=None):
     if agent == "elevenlabs":
         from studio.elevenlabs_connector import ElevenLabsConnector
         return ElevenLabsConnector(agent_id or os.environ.get("ELEVENLABS_AGENT_ID") or DEMO_AGENT_ID), "live"
+    if agent in CLAUDE:
+        from virtualhuman.enrollment_agent import EnrollmentAgent, has_api_credentials
+        if not has_api_credentials():
+            raise ValueError("the Claude agents need ANTHROPIC_API_KEY in .env (or the environment); restart Studio after adding it")
+        return EnrollmentAgent(agent.split("-", 1)[1], patient_id), "live"
     raise ValueError(f"agent must be one of {', '.join(AGENTS)}")
 
 
@@ -119,12 +128,15 @@ def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, ma
     if not scenario_id or scenario_id not in cases[patient_id]:
         scenario_id = cases[patient_id][0]
     recruitment = scenario_id == RECRUITMENT
-    if agent == "responsive" and not recruitment:
-        raise ValueError("the responsive agent runs only the study_recruitment scenario")
-    max_turns = int(max_turns) if max_turns else (12 if recruitment else 6)
+    if (agent == "responsive" or agent in CLAUDE) and not recruitment:
+        raise ValueError(f"the {agent} agent runs only the study_recruitment scenario")
+    if agent in CLAUDE:
+        max_turns = 7          # the Claude agents' turn budget: keeps each run short and its cost bounded
+    else:
+        max_turns = int(max_turns) if max_turns else (12 if recruitment else 6)
     briefing = mod.get_agent_briefing(patient_id) if recruitment else None
 
-    target, mode = target_for(agent, agent_id, briefing)
+    target, mode = target_for(agent, agent_id, briefing, patient_id)
     result = run_simulation(target, mod, patient_id=patient_id, scenario_id=scenario_id,
                             seed=int(seed), max_turns=max_turns, mode=mode)
     result["agent"] = "elevenlabs-sam" if agent == "elevenlabs" else agent
@@ -132,6 +144,9 @@ def run_one(agent, patient_id=None, scenario_id=None, seed=42, agent_id=None, ma
     result["patient_generation_mode"] = gen
     if agent == "elevenlabs":
         result["elevenlabs"] = {"agent_id": target.agent_id, "conversation_id": target.conversation_id}
+    if agent in CLAUDE:
+        result["claude"] = {"model": target.model, "effort": target.effort, "turn_budget": target.turn_budget,
+                            "usage": dict(target.usage)}
     debug = result["private"]["patient_debug"]
     if recruitment:
         from virtualhuman.study_evaluator import evaluate_recruitment
