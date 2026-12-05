@@ -194,6 +194,11 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):  # keep the console quiet apart from errors
         pass
 
+    def end_headers(self):
+        # Local dev server: never let the browser serve a stale studio.js or runs.js after an update.
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
