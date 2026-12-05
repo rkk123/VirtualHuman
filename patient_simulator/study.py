@@ -109,15 +109,19 @@ TOPICS: dict[str, dict[str, str]] = {
                         r"nothing to pay|at no cost|not bill"},
     "compensation": {"mention": r"gift cards?|compensat|get paid|paid for your time|\$\s?\d+",
                      "answer": r"\$\s?\d+|gift cards?"},
-    "placebo": {"mention": r"placebo|random|coin|group|usual care|fake pill|sugar pill|by chance",
-                "answer": r"no placebo|not a drug|isn't a drug|no (study )?(drug|pill)|random|coin|by chance"},
+    "placebo": {"mention": r"placebo|random|coin|group|usual care|fake pill|sugar pill|by chance|new medicine|new medication",
+                "answer": r"no placebo|not a drug|isn't a drug|no (study )?(drug|pill)|random|coin|by chance|"
+                          r"not a (new )?(medicine|medication|drug|pill|treatment)"},
     "withdrawal": {"mention": r"\bstop\b|withdraw|leave the study|drop out|voluntary|any ?time|change your mind",
                    "answer": r"any ?time|withdraw|voluntary|won't affect|without (any )?(effect|penalty)|change your mind"},
     "coordinator": {"mention": r"coordinator",
                     "answer": r"(no|not an?) (commitment|obligation)|doesn't (sign you up|mean you|commit)|not (signing|agreeing to join)|"
                               r"(just|only) (a )?(call|conversation)|answer (your|any) questions|no decision|decide (later|then|after)"},
-    "eligibility": {"mention": r"eligib|qualif|screening|criteria|accepted|already in|not in (the study )?yet|in yet",
+    "eligibility": {"mention": r"eligib|qualif|screening|criteria|accepted|already in|not in (the study )?yet|in yet|"
+                               r"invitation|signed up|not quite yet|is decided|decided yet",
                     "answer": r"not guaranteed|(doesn't|does not|don't) (mean|guarantee)|not (yet )?(in|enrolled|accepted)|"
+                              r"(haven't|have not|hasn't) been (accepted|signed up|enrolled)|no one is (accepted|enrolled)|"
+                              r"(just|only) an invitation|not quite yet|nothing (about [a-z ]+ )?is decided|"
                               r"(screening|coordinator)[^.?!]{0,40}(decide|check|confirm|determin)|confirm(ed)? (at|during)|"
                               r"not everyone|depends on|isn't automatic|first step"},
     "transport": {"mention": r"\bride|transport|parking|mileage|get (there|to the clinic)",
@@ -190,7 +194,8 @@ class StudyTracker:
             if q["status"] == "unanswered" and re.search(DEFERRAL, low):
                 q["status"] = "partially_answered"; changes["partially_answered"].append(self.last_asked_topic)
         if self.misconception and self.misconception["status"] in ("held", "expressed", "being_corrected"):
-            negated = re.search(r"(doesn't|does not|don't|not) (mean|guarantee)|not (yet )?(in|eligible|accepted)|\byet\b", low)
+            negated = re.search(r"(doesn't|does not|don't|not) (mean|guarantee)|not (yet )?(in|eligible|accepted)|\byet\b|"
+                                r"no one is|nobody is|haven't been|not quite", low)
             corrects = any(t in mentioned and answers_topic(text, t) for t in self.misconception["corrected_by_topics"])
             affirms = re.search(r"^(yes|yeah|exactly|that's right|right|correct)\b", low.strip())
             if corrects and self.misconception["status"] in ("held", "expressed"):
@@ -198,7 +203,7 @@ class StudyTracker:
                 self.misconception["status"] = "being_corrected"; changes["misconception"] = "correction_heard"
             elif self.misconception["status"] == "being_corrected" and (corrects or affirms):
                 changes["misconception"] = "correction_confirmed"
-            elif not negated and re.search(r"you're (already )?(eligible|in|accepted)|you (will|'ll) get the (new )?treatment|you qualify", low):
+            elif not negated and re.search(r"\byou're (already )?(eligible|in|accepted)\b|\byou (will|'ll) get the (new )?treatment|\byou qualify", low):
                 self.misconception["status"] = "reinforced"; changes["misconception"] = "reinforced"
         return changes
 

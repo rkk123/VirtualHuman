@@ -56,3 +56,14 @@ def test_plain_correction_phrasings_count():
     from patient_simulator.study import answers_topic
     assert answers_topic("You're not in yet; this call is just to explain the study.", "eligibility")
     assert answers_topic("A computer picks by chance who gets the coaching.", "placebo")
+
+
+def test_youre_interested_is_not_youre_in_and_more_corrections_count():
+    from patient_simulator.study import answers_topic, StudyTracker  # noqa: F401
+    import re
+    assert not re.search(r"\byou're (already )?(eligible|in|accepted)\b", "i'm glad you're interested!")
+    for text in ["The letter was just an invitation, though; no one is accepted until a screening visit.",
+                 "Sending the card just means you wanted a call; you haven't been accepted or signed up yet.",
+                 "Not quite yet, Walter: this call is just to explain the study, and nothing about joining is decided."]:
+        assert answers_topic(text, "eligibility"), text
+    assert answers_topic("It's actually not a new medicine; it's a walking and coaching program.", "placebo")
