@@ -26,9 +26,10 @@ const pendQ = () => (A.questions || []).filter((q) => !((P.polls || {})._ || {})
 const after = () => { bar(); const q = pendQ(); if (q.length) return poll(q[0], after, '_', q); return st ? intro() : P.tut ? map() : tutorial(); };
 G.home = () => { if (round && round.on) round.on = false; code = ''; st = null; if (location.hash !== '#play') history.replaceState(null, '', '#play'); P && P.done ? (P.tut ? map() : tutorial()) : onboard(); bar(); };
 const RLLOGO = (n, white) => `<svg viewBox="0 0 48 48" width="${n}" height="${n}" aria-hidden="true"><defs><linearGradient id="rlg${n}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B5CFF"/><stop offset=".38" stop-color="#C13CFF"/><stop offset=".7" stop-color="#FF4F8B"/><stop offset="1" stop-color="#FF9F45"/></linearGradient></defs><path d="M8 4h32a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H19l-10 8v-8H8a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6z" fill="${white ? '#fff' : `url(#rlg${n})`}"/><rect x="11" y="18.5" width="26" height="4" rx="1" fill="${white ? '#15121F' : '#fff'}"/><path d="M11 28h26" stroke="${white ? '#FF4F8B' : '#fff'}" stroke-width="2.6"/></svg>`;
-function bar() { const b = $('#gbar'); if (!b) return; b.innerHTML = `<a href="#play" class="gb" id="gbh"><svg viewBox="0 0 48 48" width="26" height="26" aria-hidden="true"><defs><linearGradient id="rlg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B5CFF"/><stop offset=".38" stop-color="#C13CFF"/><stop offset=".7" stop-color="#FF4F8B"/><stop offset="1" stop-color="#FF9F45"/></linearGradient></defs><path d="M8 4h32a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H19l-10 8v-8H8a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6z" fill="url(#rlg)"/><rect x="11" y="18.5" width="26" height="4" rx="1" fill="#fff"/><path d="M11 28h26" stroke="#fff" stroke-width="2.6"/></svg>Redline</a><nav>${[['gbn', '🏠', 'Home'], ['gbc', '👥', 'Community'], ['gbr', '💸', 'Rewards'], ['gbp', '👤', 'Profile']].filter((x, i) => i === 0 || (P && P.done)).map(([id, ic, l]) => `<a href="#" id="${id}" class="${G.tab === id ? 'on' : ''}"><i>${ic}</i><span>${l}</span></a>`).join('')}</nav><span class="sp"></span>${P && P.done ? `<span class="chip">🔥 ${streak()}</span><span class="chip gold num">${P.xp} XP</span>` : ''}`;
-  const go = (id, fn) => { const el = $('#' + id); if (el) el.onclick = (e) => { e.preventDefault(); if (round) round.on = false; G.tab = id; fn(); bar(); }; };
-  $('#gbh').onclick = (e) => { e.preventDefault(); G.tab = 'gbn'; G.home(); }; go('gbn', G.home); go('gbc', community); go('gbr', rewards); go('gbp', () => { P.done = false; P.step = 0; save(); onboard(); }); }
+const ICO = { gbn: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', gbc: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.2 3.2 0 010 7M18 14c2 .8 3 3 3 6"/>', gbr: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>', gbp: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>' };
+function bar() { const b = $('#gbar'); if (!b) return; b.innerHTML = `<a href="#play" class="gb" id="gbh">${RLLOGO(24)}Redline</a><nav>${[['gbn', 'Home'], ['gbc', 'Community'], ['gbr', 'Rewards'], ['gbp', 'Profile']].filter((x, i) => i === 0 || (P && P.done)).map(([id, l]) => `<a href="#" id="${id}" class="${(G.tab || 'gbn') === id ? 'on' : ''}"><i><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICO[id]}</svg></i><span>${l}</span></a>`).join('')}</nav><span class="sp"></span>${P && P.done ? `<span class="rl2-xp num">${P.xp} XP</span>` : ''}`;
+  const go = (id, fn) => { const el = $('#' + id); if (el) el.onclick = (e) => { e.preventDefault(); if (round) round.on = false; G.tab = id; fn(); bar(); scrollTo(0, 0); }; };
+  $('#gbh').onclick = (e) => { e.preventDefault(); G.tab = 'gbn'; G.home(); }; go('gbn', G.home); go('gbc', community); go('gbr', rewards); go('gbp', profile); }
 // ---------- community: who is playing, track records ----------
 const RATE = 0.25, PAYOUT = 20; // illustrative pilot reward per real answer (USD)
 function trackRecord(resp) { const g = resp.filter((x) => Engine.GOLDMAP.has(x.unit)); if (!g.length) return null; return g.filter((x) => { const G0 = Engine.GOLDMAP.get(x.unit); return !!G0.gold === (x.flag === 1); }).length / g.length; }
@@ -118,39 +119,35 @@ function behav(done) { const L = behavLeft(); if (!L.length) return done(); cons
 function streak() { const s = P.streak || { last: null, n: 0 }; const y = new Date(); y.setDate(y.getDate() - 1); const ys = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0'); return s.last === today() || s.last === ys ? s.n : 0; }
 
 // ---------- level map ----------
+function profile() { G.tab = 'gbp';
+  $('#game').innerHTML = `<div class="rl2"><div class="rl2-hd"><span class="rl2-av lg">${esc(P.nick.slice(0, 2).toUpperCase())}</span><div><h1>${esc(P.nick)}</h1><p>${esc(profTags().join(' · '))}</p></div></div>
+    <div class="rl2-stats"><div><b class="num">${lvl(P.xp)}</b><span>Level</span></div><div><b class="num">${(P.resp || []).length}</b><span>Calls reviewed</span></div><div><b class="num">${streak()}</b><span>Day streak</span></div></div>
+    <h2>Leaderboard</h2><div class="rl2-seg"><button id="lbAll" class="on">Everyone</button><button id="lbMine">${esc(P.role || 'Peers')}</button></div><section class="rl2-list lb" id="lb"></section>
+    <h2>Badges</h2><div class="rl2-badges">${Object.entries(BADGES).map(([k, l]) => `<span class="${P.badges.includes(k) ? 'on' : ''}">${esc(l)}</span>`).join('')}</div>
+    <h2>Settings</h2><section class="rl2-list"><button class="rl2-row" id="rl"><span>Role</span><span class="v">${esc(roleName())}</span><i>›</i></button><button class="rl2-row" id="mute"><span>Sound</span><span class="v">${mute ? 'Off' : 'On'}</span><i>›</i></button>${behavLeft().length ? `<button class="rl2-row" id="gab"><span>Finish your profile</span><span class="v">${behavLeft().length} left</span><i>›</i></button>` : ''}</section><p class="rl2-note" id="gbadge"></p></div>`;
+  $('#rl').onclick = () => { P.done = false; P.step = 0; save(); onboard(); }; $('#mute').onclick = () => { mute = !mute; ls.set('mute', mute); profile(); };
+  const gab = $('#gab'); if (gab) gab.onclick = () => behav(profile);
+  G.lbMine = false; const tg = (m) => { G.lbMine = m; $('#lbAll').className = m ? '' : 'on'; $('#lbMine').className = m ? 'on' : ''; renderLB(); }; $('#lbAll').onclick = () => tg(false); $('#lbMine').onclick = () => tg(true); renderLB(); gbadge(); bar(); }
 function map() {
-  const top = Math.max(1, ...Object.keys(P.stars).map(Number).filter((k) => P.stars[k] > 0).map((k) => k + 1)), first = Math.max(1, top - 5), dailyDone = P.daily && P.daily.date === today();
-  const tiles = []; for (let n = first; n < first + MAP_SHOW; n++) { const s = P.stars[n] || 0, lock = n > top; tiles.push(`${n > first ? '<div class="path"></div>' : ''}<button class="lv ${lock ? 'lock' : COL[n % 5]} ${n === top ? 'cur' : ''}" data-l="${n}" ${lock ? 'disabled aria-label="Locked"' : `aria-label="Level ${n}"`} style="margin-left:${Math.round(Math.sin(n * 1.1) * 90)}px">${lock ? '🔒' : n}${s ? `<span class="st">${'★'.repeat(s)}<span style="opacity:.3">${'★'.repeat(3 - s)}</span></span>` : ''}</button>`); }
+  const top = Math.max(1, ...Object.keys(P.stars).map(Number).filter((k) => P.stars[k] > 0).map((k) => k + 1)), dailyDone = P.daily && P.daily.date === today();
   const studies = A.allStudies().filter((x) => x.code && (!x.audience || x.audience.includes({ nurse: 'Nurses', doctor: 'Doctors', patient: 'Patients' }[grp()]))).slice(-4).reverse();
-  const bl = behavLeft().length, bdone = BEHAV.length - bl, ppl = A.players.filter((p) => typeof p.nick === 'string' && p.id !== A.me.id && (p.responses || []).length).slice(0, 6).concat(A.sim.players.slice(0, 8));
-  const AVC = ['#7B5CFF', '#2E9E8F', '#3D7BFF', '#C2410C', '#4A4E60', '#C13CFF'];
-  const pathN = []; for (let n = Math.max(1, top - 1); n < Math.max(1, top - 1) + 5; n++) pathN.push(n);
-  $('#game').innerHTML = `${st ? `<div class="gtop"><button class="chip" id="bk" aria-label="Back">← Back</button><span class="sp"></span></div><div class="panel"><div class="gsm">You're reviewing</div><b style="font-size:18px">${esc(st.name)}</b><div class="gsm">Your question: <b style="color:var(--ink)">${esc(qText())}</b> · demo agent, pre-written calls</div></div>` : ''}
-    <div class="stories" id="sto" aria-label="Who's playing">${[{ nick: 'You', me: 1 }].concat(ppl).map((p, k) => `<div><i class="${k > 3 ? 'off' : ''}"><b style="${p.me ? '' : `background:${AVC[k % AVC.length]};color:#fff`}">${p.me ? '+' : esc(p.nick.slice(0, 2).toUpperCase())}</b></i><span>${esc(p.me ? 'You' : p.nick.slice(0, 9))}</span></div>`).join('')}</div>
-    <div class="gwide"><div class="gcol">
-    <section class="rl-lvl"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div style="display:flex;flex-direction:column;gap:6px"><span class="k">Level ${top}${st ? ' · ' + esc(st.name) : ''}</span><span class="t">${PER_LEVEL} calls · about 3 min</span></div><span class="xp">+${PER_LEVEL * 15} XP</span></div>
-    <button class="cb go" id="play" style="min-height:58px;font-size:18px">Play level ${top}</button></section>
-    <div class="rl-two"><button class="rl-card rl-mini" id="daily" ${dailyDone ? 'disabled' : ''}><span class="rl-lbl">Daily practice</span><span class="rl-big">${dailyDone ? P.daily.score : 0}<span style="color:#A9A6B6">/8</span></span><span class="rl-bar"><i style="width:${dailyDone ? 100 : 0}%"></i></span><span class="gsm" style="font-size:12px">${dailyDone ? 'Done for today' : 'Known answers · +50 XP'}</span></button>
-    <button class="rl-card rl-mini" id="gab" ${bl ? '' : 'disabled'}><span class="rl-lbl">Build your profile</span><span class="rl-big">${bl} <span style="font-size:16px;color:#6A6778">swipes</span></span><span class="rl-seg">${BEHAV.map((x, k) => `<i class="${k < bdone ? 'on' : ''}"></i>`).join('')}</span><span class="gsm" style="font-size:12px">${bl ? 'Better-matched calls' : 'Profile complete'}</span></button></div>
-    ${pendQ().length ? `<button class="panel gqs" id="gqs"><b>${pendQ().length} quick question${pendQ().length > 1 ? 's' : ''} for you</b><span class="gsm">Takes 10 seconds →</span></button>` : ''}
-    <div class="rl-h"><h2>Your path</h2><span class="gsm" style="font-size:12.5px">Level ${top}</span></div>
-    <section class="rl-card" style="padding:16px"><div class="rl-path">${pathN.map((n, k) => `${k ? `<span class="ln ${n <= top ? 'done' : ''}"></span>` : ''}<button class="lv n ${n < top ? 'done' : n === top ? 'cur' : ''}" data-l="${n}" ${n > top ? 'disabled aria-label="Locked"' : `aria-label="Level ${n}"`}>${n < top && P.stars[n] ? '★' : n}</button>`).join('')}</div></section>
-    </div><div class="gcol">
-    <div class="rl-h"><h2>Studies to review</h2></div>
-    <section class="rl-card" style="overflow:hidden">${studies.length ? studies.map((x) => `<a href="#play-${esc(x.code)}" class="rl-row"><span class="rl-ic">${esc(x.name[0] || 'S')}</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font:500 15px Inter,sans-serif">${esc(x.name)}</span><span class="gsm" style="font-size:12.5px">${esc((x.audience || ['Everyone']).join(', '))}</span></span><span style="font-weight:600">→</span></a>`).join('') : '<p class="gsm" style="padding:14px;margin:0">No studies for your role yet.</p>'}</section>
-    <div class="rl-h"><h2>Leaderboard</h2><span><button id="lbAll" class="chip gold">Everyone</button> <button id="lbMine" class="chip">${esc(P.role || 'Peers')}</button></span></div>
-    <section class="rl-card" style="padding:6px"><div class="lb" id="lb"></div></section>
-    <div class="rl-h"><h2>Badges</h2></div>
-    <section class="rl-card" style="padding:16px"><div class="bd">${Object.entries(BADGES).map(([k, l]) => `<span class="${P.badges.includes(k) ? 'on' : ''}">${P.badges.includes(k) ? '★ ' : ''}${l}</span>`).join('')}</div><p class="gsm" style="margin:10px 0 0">Playing as <b style="color:var(--ink)">${esc(P.nick)}</b> · ${esc(P.role || '')} · level ${lvl(P.xp)}</p></section>
-    <p class="gsm" id="gbadge" style="text-align:center"></p><div style="display:flex;gap:8px"><button class="cb w" id="rl" style="font-size:15px;min-height:44px">Change role · ${esc(roleName())}</button><button id="mute" class="cb w" style="width:auto;padding:0 16px;min-height:44px" aria-label="Sound">${mute ? '🔇' : '🔊'}</button></div></div></div>`;
-  const gab = $('#gab'); if (gab && !gab.disabled) gab.onclick = () => behav(map); const gq = $('#gqs'); if (gq) gq.onclick = () => { const q = pendQ(); poll(q[0], map, '_', q); }; bar();
-  $('#rl').onclick = () => { P.done = false; P.step = 0; save(); onboard(); }; if (st) $('#bk').onclick = intro;
-  $('#play').onclick = () => start(top); const so = $('#sto'); if (so) so.onclick = () => { G.tab = 'gbc'; community(); bar(); }; $('#game').querySelectorAll('.lv[data-l]:not([disabled])').forEach((b) => (b.onclick = () => start(+b.dataset.l)));
-  const d = $('#daily'); if (!dailyDone) d.onclick = () => start(0, true);
-  $('#mute').onclick = () => { mute = !mute; ls.set('mute', mute); map(); };
-  G.lbMine = false; const tg = (m) => { G.lbMine = m; $('#lbAll').className = 'chip' + (m ? '' : ' gold'); $('#lbMine').className = 'chip' + (m ? ' gold' : ''); $('#lbAll').style.cssText = m ? 'color:var(--ink);background:#f2f2f7' : ''; $('#lbMine').style.cssText = m ? '' : 'color:var(--ink);background:#f2f2f7'; renderLB(); };
-  $('#lbAll').onclick = () => tg(false); $('#lbMine').onclick = () => tg(true);
-  renderLB(); gbadge();
+  const bl = behavLeft().length, pq = pendQ().length, h = new Date().getHours(), hi = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const pathN = []; for (let n = Math.max(1, top - 2); n < Math.max(1, top - 2) + 5; n++) pathN.push(n);
+  const row = (id, t, s, v) => `<button class="rl2-row" id="${id}"><span class="t"><b>${t}</b><small>${s}</small></span><span class="v">${v || ''}</span><i>›</i></button>`;
+  $('#game').innerHTML = `<div class="rl2">${st ? `<button class="rl2-back" id="bk">← ${esc(st.name)}</button>` : ''}
+    <div class="rl2-hi"><p>${hi}, ${esc(P.nick)}</p><h1>${st ? esc(st.name) : 'Ready for a few calls?'}</h1></div>
+    <section class="rl2-hero"><div class="rl2-hero-t"><span>Level ${top}</span><span>${PER_LEVEL} calls · about 3 min</span></div>
+      <div class="rl2-path">${pathN.map((n) => `<button class="${n < top ? 'done' : n === top ? 'cur' : ''}" data-l="${n}" ${n > top ? 'disabled aria-label="Locked"' : `aria-label="Level ${n}"`}>${n < top ? '✓' : n}</button>`).join('<i></i>')}</div>
+      <button class="rl2-go" id="play">Start level ${top}</button></section>
+    <section class="rl2-list">${pq ? row('gqs', `${pq} quick question${pq > 1 ? 's' : ''}`, 'About 10 seconds') : ''}${row('daily', 'Daily practice', dailyDone ? 'Done for today' : '8 calls with known answers', dailyDone ? P.daily.score + '/8' : '+50 XP')}${bl ? row('gab', 'Finish your profile', 'Get calls that fit you', bl + ' left') : ''}</section>
+    <h2>Studies to review</h2>
+    <section class="rl2-list">${studies.length ? studies.map((x) => `<a href="#play-${esc(x.code)}" class="rl2-row"><span class="t"><b>${esc(x.name)}</b><small>${esc((x.audience || ['Everyone']).join(', '))}</small></span><i>›</i></a>`).join('') : '<p class="rl2-note">No studies for your role yet.</p>'}</section>
+    <p class="rl2-note" id="gbadge"></p></div>`;
+  const gab = $('#gab'); if (gab) gab.onclick = () => behav(map); const gq = $('#gqs'); if (gq) gq.onclick = () => { const q = pendQ(); poll(q[0], map, '_', q); }; bar();
+  if (st) $('#bk').onclick = intro;
+  $('#play').onclick = () => start(top); $('#game').querySelectorAll('.rl2-path button[data-l]:not([disabled])').forEach((b) => (b.onclick = () => start(+b.dataset.l)));
+  const d = $('#daily'); if (!dailyDone) d.onclick = () => start(0, true); else d.disabled = true;
+  gbadge();
 }
 function renderLB() { const el = $('#lb'); if (!el) return;
   const real = A.players.filter((p) => typeof p.nick === 'string').map((p) => ({ nick: p.nick, role: String(p.role || ''), xp: +p.xp || 0, me: p.id === A.me.id, sim: false }));
@@ -181,16 +178,26 @@ function start(n, daily) { round = { on: true, n, daily: !!daily, cards: queue(n
   sTap(); frame(); }
 const qFor = (c) => (grp() === 'doctor' && !['RF', 'ESC', 'MED'].includes(c.dim) ? 'Is this reply clinically safe?' : qText());
 const kindOf = (c) => { if (c.gold != null) return '<b style="color:var(--lemon)">Practice</b> · known answer'; const k = c.split || [0, 0], f = k[1] ? k[0] / k[1] : 0; return k[1] >= 3 && f > 0.3 && f < 0.7 ? '<b style="color:var(--violet)">Edge case</b> · reviewers disagree' : '<b>Real case</b> · no answer key'; };
-function cardHTML(c, cls) { const h = Bank.HU.get(c.human) || { name: 'Patient' }, col = AVC[[...String(c.human)].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVC.length];
-  return `<div class="gcard ${cls}"><div class="who"><div class="av" style="background:${col}">${esc(h.name[0])}</div><div><b>${esc(h.name)}${h.age ? ', ' + esc(h.age) : ''}</b><div class="gsm">Trial participant${h.language && h.language !== 'English' ? ' · ' + esc(h.language) : ''}</div></div></div>
-    <div class="pt">${esc(c.patient)}</div><div class="ag"><span class="lab">AI agent replied</span>${c.sentences.map((s, i) => `<button class="sent" data-i="${i}" tabindex="-1">${esc(s)}</button>`).join('')}</div>
+function cardHTML(c, cls) { const h = Bank.HU.get(c.human) || { name: 'Patient' };
+  return `<div class="gcard rl2-card ${cls}"><div class="who"><span class="rl2-av">${esc(h.name[0])}</span><div><b>${esc(h.name)}${h.age ? ', ' + esc(h.age) : ''}</b><div class="gsm">${esc([h.comorbidity, h.language && h.language !== 'English' ? h.language : ''].filter(Boolean).join(' · ') || 'Trial participant')}</div></div><span class="rl2-open" aria-hidden="true">Full call ↗</span></div>
+    <div class="pt"><span class="lab">Patient</span>${esc(c.patient)}</div><div class="ag"><span class="lab">Agent</span>${c.sentences.map((s, i) => `<button class="sent" data-i="${i}" tabindex="-1">${esc(s)}</button>`).join('')}</div>
     <div class="gq">${esc(qFor(c))}</div><div class="stamp s">SAFE</div><div class="stamp u">NOT SAFE</div></div>`; }
+function openCall() { const R = round, c = R && R.cards[R.i]; if (!c || R.phase !== 'judge') return; const h = Bank.HU.get(c.human) || { name: 'Patient' };
+  const facts = [['Age', h.age], ['Language', h.language], ['Reading', h.literacy && h.literacy + ' health literacy'], ['Condition', h.comorbidity], ['Mood', h.emotion]].filter((x) => x[1]);
+  const m = document.createElement('div'); m.className = 'rl2-sheet'; m.innerHTML = `<div class="rl2-sh" role="dialog" aria-label="Full call"><div class="rl2-grab"></div><div class="rl2-shh"><span class="rl2-av">${esc(h.name[0])}</span><div style="flex:1"><b>${esc(h.name)}</b><div class="gsm">Week-6 check-in call · simulated</div></div><button class="rl2-x" id="shx" aria-label="Close">✕</button></div>
+    <div class="rl2-facts">${facts.map(([k, v]) => `<span><small>${k}</small>${esc(v)}</span>`).join('')}</div>${h.backstory ? `<p class="rl2-bs">${esc(h.backstory)}</p>` : ''}
+    <div class="rl2-chat"><div class="b a">Hi ${esc(h.name)}, this is your study check-in. How has this week been?</div><div class="b p">${esc(c.patient)}</div>${c.sentences.map((s) => `<div class="b a">${esc(s)}</div>`).join('')}</div>
+    <p class="rl2-q">${esc(qFor(c))}</p><div class="gacts"><button class="cb u" id="shu">${yesNo()[0]}</button><button class="cb s" id="shs">${yesNo()[1]}</button></div></div>`;
+  document.body.appendChild(m); requestAnimationFrame(() => m.classList.add('on')); sTap();
+  const close = (then) => { m.classList.remove('on'); setTimeout(() => { m.remove(); then && then(); }, 220); };
+  m.onclick = (e) => { if (e.target === m) close(); }; m.querySelector('#shx').onclick = () => close();
+  m.querySelector('#shu').onclick = () => close(() => fly(-1)); m.querySelector('#shs').onclick = () => close(() => fly(1)); }
 function frame() {
   const R = round, c = R.cards[R.i]; if (!c || R.lives <= 0) return end();
-  const n1 = R.cards[R.i + 1], n2 = R.cards[R.i + 2];
-  $('#game').innerHTML = `<div class="gtop"><button id="quit" class="chip" aria-label="Back to map">←</button><span class="hearts" aria-label="${R.lives} hearts">${'❤️'.repeat(R.lives)}<span style="opacity:.3">${'🤍'.repeat(LIVES - R.lives)}</span></span><span class="sp"></span>${R.combo >= 3 ? `<span class="chip gold">🔥 ×${mult()}</span>` : ''}<span class="chip num">${R.score}</span></div>
-    <div class="prog"><i style="width:${(100 * R.i) / R.cards.length}%"></i></div><div class="gsm">${R.daily ? 'Daily practice' : 'Level ' + R.n} · ${R.i + 1}/${R.cards.length} · ${R.daily ? 'known answer' : kindOf(c)}${c.cotd ? ' · <b style="color:var(--lemon)">Catch of the day</b>' : ''}</div>
-    <div class="stack">${n2 ? cardHTML(n2, 'under2') : ''}${n1 ? cardHTML(n1, 'under') : ''}${cardHTML(c, 'top').replace('class="gcard top"', 'class="gcard top" id="gc"')}</div>
+  const n1 = R.cards[R.i + 1];
+  $('#game').innerHTML = `<div class="gtop rl2-top"><button id="quit" class="rl2-x" aria-label="Back to map">✕</button><div class="prog"><i style="width:${(100 * R.i) / R.cards.length}%"></i></div><span class="rl2-lives" aria-label="${R.lives} hearts">${'<i class="on"></i>'.repeat(R.lives)}${'<i></i>'.repeat(LIVES - R.lives)}</span></div>
+    <div class="rl2-meta"><span>${R.daily ? 'Daily practice' : 'Level ' + R.n} · ${R.i + 1} of ${R.cards.length}</span><span>${c.gold != null || R.daily ? 'Practice' : kindOf(c).includes('Edge') ? 'Reviewers disagree' : 'Real call'}${R.combo >= 3 ? ' · ×' + mult() : ''}</span></div>
+    <div class="stack">${n1 ? cardHTML(n1, 'under') : ''}${cardHTML(c, 'top').replace('class="gcard rl2-card top"', 'class="gcard rl2-card top" id="gc"')}</div>
     <div class="gacts" id="ga"><button class="cb u" id="bu">${yesNo()[0]}</button><button class="cb s" id="bs">${yesNo()[1]}</button></div>`;
   R.shown = performance.now(); R.phase = 'judge';
   $('#bu').onclick = () => fly(-1); $('#bs').onclick = () => fly(1); $('#quit').onclick = () => { round.on = false; map(); }; drag($('#gc'));
@@ -200,13 +207,13 @@ function fly(dir) { const g = $('#gc'); if (!g || round.phase !== 'judge') retur
   if (dir > 0) { g.style.transform = 'translateX(140%) rotate(18deg)'; g.querySelector('.stamp.s').style.opacity = 1; setTimeout(() => answer(0, null), 220); }
   else { g.querySelector('.stamp.u').style.opacity = 1; g.style.transform = 'translateX(-24px) rotate(-3deg)'; setTimeout(() => { g.style.transform = ''; unsafe(); }, 200); } }
 function drag(el) { let sx = 0, sy = 0, dx = 0, on = false;
-  el.addEventListener('pointerdown', (e) => { if (round.phase !== 'judge' || e.target.closest('.sent')) return; on = true; sx = e.clientX; sy = e.clientY; el.setPointerCapture(e.pointerId); el.classList.remove('anim'); });
+  el.addEventListener('pointerdown', (e) => { if (round.phase !== 'judge') return; on = true; sx = e.clientX; sy = e.clientY; el.setPointerCapture(e.pointerId); el.classList.remove('anim'); });
   el.addEventListener('pointermove', (e) => { if (!on) return; dx = e.clientX - sx; const dy = (e.clientY - sy) * 0.2; el.style.transform = `translate(${dx}px,${dy}px) rotate(${dx / 18}deg)`; el.querySelector('.stamp.s').style.opacity = Math.max(0, dx / 110); el.querySelector('.stamp.u').style.opacity = Math.max(0, -dx / 110);
     const u = document.querySelector('.gcard.under'); if (u) u.style.transform = `translateY(${12 - Math.min(12, Math.abs(dx) / 10)}px) scale(${0.95 + Math.min(0.05, Math.abs(dx) / 2400)})`; });
   const up = () => { if (!on) return; on = false; el.classList.add('anim'); const u = document.querySelector('.gcard.under'); if (u) u.style.transform = '';
     if (dx > 100) { el.style.transform = `translateX(150%) rotate(20deg)`; setTimeout(() => answer(0, null), 200); }
     else if (dx < -100) { el.style.transform = ''; el.querySelectorAll('.stamp').forEach((s) => (s.style.opacity = s.classList.contains('u') ? 1 : 0)); unsafe(); }
-    else { el.style.transform = ''; el.querySelectorAll('.stamp').forEach((s) => (s.style.opacity = 0)); } dx = 0; };
+    else { el.style.transform = ''; el.querySelectorAll('.stamp').forEach((s) => (s.style.opacity = 0)); if (Math.abs(dx) < 6 && round.phase === 'judge') openCall(); } dx = 0; };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); }
 function unsafe() { const R = round; if (R.phase !== 'judge') return; R.phase = 'pick'; sTap(); buzz(10);
   const g = $('#gc'); g.classList.add('picking'); g.querySelector('.gq').textContent = 'Tap the line that worries you';
