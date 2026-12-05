@@ -2,44 +2,50 @@
 
 Give every AI agent a world of virtual users to practice with.
 
-The demo compares two scripted diabetes clinical trial outreach agents using Maria, a fictional patient with transportation and cost concerns.
+The backend runs synthetic research recruitment calls for the fictional Riverbend Daily Steps Study. It also includes the original deterministic Maria demo.
 
-## Run locally
+## Quick Start
 
-The original deterministic mock uses Python 3.9 or newer and the standard library. If your system uses `python3`, substitute it for `python` below.
+Clone `main` after the backend changes land. Use Python 3.11 or newer.
+
+```bash
+git clone --branch main https://github.com/rkk123/VirtualHuman.git
+cd VirtualHuman
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pytest tests -q -rs
+```
+
+Run Maria (`patient_003`), Denise (`patient_001`), and Walter (`patient_002`) in credential-free template mode.
+
+```bash
+PATIENT_SIM_MODE=mock python run_simulation.py --patient-id patient_003 --scenario-id study_recruitment --agent responsive --seed 42 --max-turns 12
+PATIENT_SIM_MODE=mock python run_simulation.py --patient-id patient_001 --scenario-id study_recruitment --agent responsive --seed 42 --max-turns 12
+PATIENT_SIM_MODE=mock python run_simulation.py --patient-id patient_002 --scenario-id study_recruitment --agent responsive --seed 42 --max-turns 12
+```
+
+Add `--voice` for macOS playback. Each run prints its JSON path under `results/`. The JSON includes the timestamped transcript, evaluated transcript evidence, and the study fact sheet version. Patient debug lives in a separate `private` field. Share only the `transcript` field when sharing conversation text.
+
+The responsive agent is a rule-based test harness. The study evaluator checks a limited set of claims against the fictional study fact sheet, uses patient events to locate evidence, and marks unsupported judgments as `unknown`. Coordinator follow-up and enrollment are evaluated separately. Synthetic evaluations do not establish clinical efficacy.
+
+## Original scripted demos
+
+The deterministic mock uses Python 3.9 or newer and the standard library.
 
 ```bash
 python run_simulation.py --mock --agent basic
 python run_simulation.py --mock --agent improved
-python -m unittest discover -s tests -v
 ```
 
-Each command prints the mock conversation and evidence-based evaluation, then writes a uniquely named JSON artifact under `results/`. Each exchange contains an agent message and a patient reply, with UTC timestamps. The loop records the terminal patient reply and stops without requesting another agent message. Artifacts contain private patient debug in a separate `private` field. Use only the `transcript` field when sharing conversation text.
-
-The evaluator reports `met`, `not_met`, or `unknown` with transcript quotes where supported. A detected critical safety or consent failure takes precedence over the overall result. The dialogue checks are heuristics for this clinical trial demo. Synthetic evaluations demonstrate prototype behavior and do not establish clinical efficacy.
-
-## Run with the integrated virtual patient
-
-Use Python 3.11 or newer for the combined test suite.
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m pytest tests -q
-```
+The original scripts can also run against the integrated Maria adapter using its legacy scenario ID. The merged patient simulator applies its recruitment behavior to that ID as well.
 
 ```bash
 python run_simulation.py --patient-id patient_003 --scenario-id trial_transportation_barrier --agent basic --seed 42
 python run_simulation.py --patient-id patient_003 --scenario-id trial_transportation_barrier --agent improved --seed 42
-python run_simulation.py --patient-id patient_003 --scenario-id trial_transportation_barrier --agent improved --seed 42 --voice
 ```
 
-The integrated patient uses seeded behavior and credential-free templates by default. Both outreach agents are still scripted. The runner stops at six exchanges if the patient session remains open. Run metadata identifies the patient simulator and requested generation mode. The private per-turn debug records the actual generation mode, including any LLM fallback.
-
-The evaluator uses the scenario rubric for known barriers and private simulator disclosure labels to identify which patient replies revealed them. It looks for a subsequent acknowledgment or follow-up question to credit recognition, and a barrier-specific coordinator offer to credit assistance. An accepted referral can establish a next step for a disclosed barrier. It does not establish that the barrier was resolved.
-
-For optional LLM wording, install `anthropic`, configure credentials for its SDK, and set `PATIENT_SIM_MODE=llm` in the process environment. See the patient simulator configuration for model and fallback details. [Patient simulator handoff](patient_simulator/README.md)
+For optional LLM wording, install `anthropic`, configure credentials for its SDK, and set `PATIENT_SIM_MODE=llm` in the process environment. [Patient simulator guide](patient_simulator/README.md) · [Study recruitment handoff](patient_simulator/STUDY_HANDOFF.md)
 
 `population/` generates profiles and maintains the stochastic behavior policy. Raw survey data and generated profiles are excluded from version control. The bundled fixtures let you run the demo without either. [Population guide](population/README.md)
 
@@ -49,8 +55,7 @@ Voice mode runs the text-based simulation with synchronous audio playback throug
 
 ```bash
 python run_simulation.py --list-voices
-python run_simulation.py --mock --agent basic --voice
-python run_simulation.py --mock --agent improved --voice
+PATIENT_SIM_MODE=mock python run_simulation.py --patient-id patient_003 --scenario-id study_recruitment --agent responsive --seed 42 --max-turns 12 --voice
 ```
 
 | Option | Behavior |
