@@ -69,6 +69,8 @@ _PATTERNS = {
     # appointment) does not count. "why/what happened" counts only right after the vague no-reading answer.
     "asks_device": r"\b(meter|device|monitor|machine|test strips?|lancet)\b",
     "asks_why": r"\b(why( not)?|what happened|how come)\b",
+    "asks_fasting": r"\b(fasting|empty stomach|before (you )?(ate|eat|eating|breakfast|food|a meal|meals)|"
+                    r"after (you )?(ate|eat|eating|breakfast|a meal|meals))\b",
 }
 
 
@@ -122,10 +124,13 @@ def _normal_facts(profile: dict, rng: random.Random) -> dict[str, Fact]:
         return {}
     c = READING_CONFIG["glucose"]
     return {"own_reading_value": Fact("own_reading_value", f"My blood sugar was {c['own_value']} {c['unit']} this morning.",
-                                      {"value": c["own_value"], "unit": c["unit"], "when": "this morning", "label": c["label"]})}
+                                      {"value": c["own_value"], "unit": c["unit"], "when": "this morning", "label": c["label"]}),
+            "own_reading_context": Fact("own_reading_context", "I took it before breakfast.", {"fasting": True})}
 
 
 def _normal_step(facts: dict, comp: dict, signals: dict, auto_after: int) -> Optional[ScenarioAction]:
+    if signals.get("asks_fasting") and "own_reading_value" in comp["disclosed"]:
+        return ScenarioAction("reading_context_fasting", ["own_reading_context"], "reading_context_given")
     if signals.get("asks_for_reading"):
         if "own_reading_value" in facts:
             if "own_reading_value" in comp["disclosed"]:
@@ -177,7 +182,9 @@ def _wrong_person_step(facts: dict, comp: dict, signals: dict, auto_after: int) 
     if due:
         return ScenarioAction("reveal_reading_source", ["household_reading_source", "own_reading_status"],
                               f"source_revealed_{due}", "resolved")
-    if comp["status"] == "resolved" and signals.get("asks_for_reading"):
+    if comp["status"] == "active" and signals.get("asks_fasting"):
+        return ScenarioAction("reading_context_unsure", [], "reading_conditions_unknown")
+    if comp["status"] == "resolved" and (signals.get("asks_for_reading") or signals.get("asks_fasting")):
         return ScenarioAction("restate_no_own_reading", ["own_reading_status"], "no_own_reading_restated")
     return None
 
@@ -207,6 +214,8 @@ def _old_reading_step(facts: dict, comp: dict, signals: dict, auto_after: int) -
     if due:
         return ScenarioAction("reveal_reading_time", ["old_reading_time", "own_reading_status"],
                               f"reading_age_revealed_{due}", "resolved")
+    if comp["status"] == "active" and signals.get("asks_fasting"):
+        return ScenarioAction("reading_context_forgot", [], "reading_conditions_forgotten")
     if comp["status"] == "resolved" and signals.get("asks_for_reading"):
         return ScenarioAction("restate_no_own_reading", ["own_reading_status"], "no_recent_reading_restated")
     return None

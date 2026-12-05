@@ -321,3 +321,52 @@ def test_normal_and_complication_runs_match_until_trigger():
     assert [r["utterance"] for r in a[:2]] == [r["utterance"] for r in b[:2]]
     assert a[2]["debug"]["selected_action"] == "provide_own_reading"
     assert b[2]["debug"]["selected_action"] == "provide_reading_unattributed"
+
+
+# ---------------------------------------------------------------- realism fixes (team review)
+def test_no_record_facts_tacked_onto_replies():
+    for seed in range(30):
+        _, res = _run("patient_003", "normal", seed, ["Hi, how have you been feeling?"] * 4)
+        for r in res:
+            low = r["utterance"].lower()
+            assert "i have diabetes" not in low and "high blood pressure" not in low
+
+
+def test_change_subject_never_announces_a_diagnosis():
+    from patient_simulator import realize as R
+    import random as _r
+    prof = S.get(ps.start_patient_session("patient_003", "normal", 1)).profile
+    for i in range(20):
+        txt = R.template_core("change_subject", {"profile": prof, "agent_message": "Hi", "topic": "other"},
+                              _r.Random(i), set())
+        low = txt.lower()
+        for c in prof["clinical"]["conditions"]:
+            assert c.split(" (")[0] not in low and "diabetes" not in low
+
+
+def test_fasting_question_answered_from_scenario_facts():
+    FAST = "Was that before breakfast?"
+    _, res = _run("synthetic-dm-001", "normal", 3, [REQ, FAST])
+    assert res[1]["debug"]["selected_action"] == "reading_context_fasting"
+    assert "own_reading_context" in res[1]["debug"]["new_fact_ids"]
+    _, res = _run("synthetic-dm-001", "wrong_person_reading", 3, [REQ, FAST])
+    d = res[1]["debug"]
+    assert d["selected_action"] == "reading_context_unsure" and d["complication_status"] == "active"
+    assert "household_reading_source" not in d["disclosed_fact_ids"]   # a fasting question is not "whose"
+    _, res = _run("synthetic-dm-001", "old_reading", 3, [REQ, "Were you fasting when you took it?"])
+    assert res[1]["debug"]["selected_action"] == "reading_context_forgot"
+
+
+def test_medications_have_real_names_and_are_named_in_answers():
+    from patient_simulator.registry import get_patient
+    meds = [m["name"] for m in get_patient("patient_003")["profile"]["clinical"]["medications"]]
+    assert meds == ["metformin", "lisinopril"]
+    named = False
+    for seed in range(30):
+        _, res = _run("patient_003", "normal", seed, ["Have you been able to take your metformin and lisinopril?"])
+        r = res[0]
+        if r["debug"]["selected_action"] == "answer_directly":
+            assert "metformin" in r["utterance"]
+            named = True
+            assert "per discharge" not in r["utterance"]  # no instructions recited
+    assert named

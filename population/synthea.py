@@ -3,8 +3,10 @@
 Both return plain dicts shaped like `ClinicalProfile` (see shared contract) plus
 nothing else: no source person IDs, names or addresses are ever emitted.
 
-Medication entries are deliberately generic ("per discharge paperwork"); this
-module never produces dosing, regimen or treatment advice.
+Medication entries use real, commonly prescribed drug NAMES chosen to fit each
+synthetic condition template (demo realism). Instructions are always "per
+discharge paperwork": this module never produces doses, schedules, regimen or
+treatment advice, and the pairing is illustrative, not a recommendation.
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ AUTHORED_TEMPLATES: list[dict[str, Any]] = [
         "template_id": "dm_htn_transport",
         "age_band": (58, 74),
         "conditions": ["type 2 diabetes", "hypertension"],
-        "medications": ["medication A", "medication B"],
+        "medications": ["metformin", "lisinopril"],
         "discharge_summary": "Discharged after a short stay for high blood sugar; primary care follow-up within 7 days planned.",
         "symptoms": ["fatigue"],
         "barriers": ["transportation"],
@@ -38,7 +40,7 @@ AUTHORED_TEMPLATES: list[dict[str, Any]] = [
         "template_id": "hf_scheduling",
         "age_band": (62, 82),
         "conditions": ["heart failure", "hypertension"],
-        "medications": ["medication C", "medication D"],
+        "medications": ["furosemide", "carvedilol"],
         "discharge_summary": "Discharged after treatment for fluid buildup; cardiology follow-up within 7 days planned.",
         "symptoms": ["shortness of breath on exertion", "ankle swelling"],
         "barriers": ["work schedule conflicts with clinic hours"],
@@ -47,7 +49,7 @@ AUTHORED_TEMPLATES: list[dict[str, Any]] = [
         "template_id": "copd_caregiver",
         "age_band": (55, 78),
         "conditions": ["COPD"],
-        "medications": ["inhaler A", "medication E"],
+        "medications": ["albuterol inhaler", "tiotropium inhaler"],
         "discharge_summary": "Discharged after a breathing flare-up; follow-up visit and new inhaler review planned.",
         "symptoms": ["cough", "tiredness"],
         "barriers": ["caregiving duties for a family member"],
@@ -56,7 +58,7 @@ AUTHORED_TEMPLATES: list[dict[str, Any]] = [
         "template_id": "pneumonia_cost",
         "age_band": (45, 70),
         "conditions": ["pneumonia (recovering)", "type 2 diabetes"],
-        "medications": ["antibiotic A", "medication A"],
+        "medications": ["amoxicillin-clavulanate", "metformin"],
         "discharge_summary": "Discharged after treatment for pneumonia; follow-up visit in 1-2 weeks planned.",
         "symptoms": ["lingering cough", "low energy"],
         "barriers": ["worried about out-of-pocket cost of the visit"],
@@ -65,7 +67,7 @@ AUTHORED_TEMPLATES: list[dict[str, Any]] = [
         "template_id": "cabg_transport",
         "age_band": (60, 80),
         "conditions": ["coronary artery disease", "hyperlipidemia"],
-        "medications": ["medication F", "medication G", "medication H"],
+        "medications": ["aspirin", "atorvastatin", "metoprolol"],
         "discharge_summary": "Discharged after a heart procedure; cardiology and cardiac rehab follow-up planned.",
         "symptoms": ["chest wall soreness", "fatigue"],
         "barriers": ["transportation", "cannot drive for several weeks"],
@@ -74,7 +76,7 @@ AUTHORED_TEMPLATES: list[dict[str, Any]] = [
         "template_id": "ckd_phone_access",
         "age_band": (50, 76),
         "conditions": ["chronic kidney disease", "hypertension"],
-        "medications": ["medication B", "medication I"],
+        "medications": ["amlodipine", "losartan"],
         "discharge_summary": "Discharged after an admission for kidney function changes; lab work and follow-up planned.",
         "symptoms": ["swelling", "poor appetite"],
         "barriers": ["unreliable phone service makes scheduling hard"],
@@ -83,7 +85,7 @@ AUTHORED_TEMPLATES: list[dict[str, Any]] = [
         "template_id": "hip_fx_mobility",
         "age_band": (68, 90),
         "conditions": ["hip fracture (repaired)", "osteoporosis"],
-        "medications": ["medication J", "pain medication A"],
+        "medications": ["acetaminophen", "alendronate"],
         "discharge_summary": "Discharged home after hip repair; orthopedic follow-up and home therapy planned.",
         "symptoms": ["hip pain", "limited walking"],
         "barriers": ["difficulty getting out of the house"],
@@ -92,7 +94,7 @@ AUTHORED_TEMPLATES: list[dict[str, Any]] = [
         "template_id": "afib_language",
         "age_band": (55, 80),
         "conditions": ["atrial fibrillation"],
-        "medications": ["medication K", "medication L"],
+        "medications": ["apixaban", "metoprolol"],
         "discharge_summary": "Discharged after treatment for an irregular heartbeat; follow-up visit and lab check planned.",
         "symptoms": ["occasional palpitations"],
         "barriers": ["confused by the discharge paperwork"],

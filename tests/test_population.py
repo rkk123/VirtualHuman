@@ -38,6 +38,7 @@ def test_fixture_stress_profiles_validate_and_are_complete():
         assert "follow-up" in p["knowledge"]["goal"]
         for m in p["clinical"]["medications"]:
             assert m["instructions"] == "per discharge paperwork"
+            assert not m["name"].startswith("medication ")   # real drug names, no doses
 
 
 def test_fixture_provenance_is_honest():

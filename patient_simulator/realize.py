@@ -24,9 +24,11 @@ from population import behavior_policy as BP
 # ---------------------------------------------------------------------------
 _TOPICS = [
     ("teachback", r"\b(in your own words|tell me back|explain back|what you'll do next|what will you do)\b"),
+    ("medication", r"\b(medicines?|medications?|meds|pills?|prescriptions?|metformin|lisinopril|inhaler|"
+                   r"furosemide|carvedilol|atorvastatin|metoprolol|amlodipine|losartan|apixaban|aspirin|"
+                   r"acetaminophen|alendronate|amoxicillin\S*|tiotropium|albuterol)\b"),
     ("barrier", r"\b(hard for you|get to|getting to|transport|ride|afford|cost|anything (that )?(might )?(get|stand) in the way|difficult)\b"),
     ("followup", r"\b(appointment|follow[- ]?up|visit|schedule|book)\b"),
-    ("medication", r"\b(medicines?|medications?|meds|pills?|prescriptions?)\b"),
     ("feeling", r"\b(how are you|how have you been|feeling|how's it going|how is it going|doing since)\b"),
 ]
 
@@ -61,6 +63,17 @@ def _jargon_word(text: str) -> Optional[str]:
     m = re.search(r"\b(titrat\w*|adherence|contraindicat\w*|comorbid\w*|regimen|ejection fraction|ambulatory|"
                   r"prophyla\w*|hba1c|nephro\w*|cardiolog\w*)\b", (text or "").lower())
     return m.group(1) if m else None
+
+
+def _med_names(profile: dict, conv: dict) -> str:
+    """How the patient names their medications: all of them, or partly, by history recall (authored rule)."""
+    names = [m["name"] for m in profile["clinical"].get("medications", [])]
+    if not names:
+        return "my medicines"
+    recall = conv.get("history_recall") if conv.get("history_recall") is not None else 0.5
+    if recall < 0.35 and len(names) > 1:
+        return f"the {names[0]} and the other one, I forget the name"
+    return names[0] if len(names) == 1 else "the " + ", the ".join(names[:-1]) + " and the " + names[-1]
 
 
 def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
@@ -105,6 +118,12 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
         return "The meter kept showing an error, so I haven't got a number."
     if action == "no_reading_available":
         return "I don't have any readings like that."
+    if action == "reading_context_fasting":
+        return _pick(["Yes, that was before breakfast.", "That was first thing, before I ate anything."], rng, used)
+    if action == "reading_context_unsure":
+        return "Hmm, I'm not sure. I just have the number written down."
+    if action == "reading_context_forgot":
+        return "I don't remember, to be honest."
 
     # ---- policy actions ----
     if action == "disclose_concern":
@@ -115,19 +134,24 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
             return (_pick([f"I've been dealing with some {sym}, but otherwise I'm okay.",
                            f"Okay, mostly. Still some {sym}."], rng, used) if sym else "I'm doing okay, thanks.")
         if topic == "medication":
-            return "I have the medicines they sent me home with, and the paperwork about them."
+            meds = _med_names(p, ctx.get("conv", {}))
+            if ctx.get("med_status") == "unsure":
+                return f"I've started {meds}, but I'm not sure I'm taking them the right way."
+            return _pick([f"Yes, I've been taking {meds}.", f"I've been taking {meds}, yes."], rng, used)
         if topic == "followup":
             return "I know I'm supposed to have a follow-up visit."
         if topic == "barrier":
             return _pick(["I think I can manage it.", "I should be okay getting there."], rng, used)
         if topic == "teachback":
             return "I need to get my follow-up visit set up and go through the paperwork about my medicines."
-        return _pick(["Okay.", "Sure, that sounds fine.", "Alright."], rng, used)
+        if "?" in ctx["agent_message"]:
+            return _pick(["Yes, I think so.", "I think so, yes."], rng, used)
+        return _pick(["Okay.", "Alright, thanks."], rng, used)
     if action == "provide_incomplete_information":
         return {"feeling": "I'm alright, I guess.",
                 "barrier": "It might be a little tricky, but I'll figure it out.",
                 "followup": "Yeah, I'll get to it.",
-                "medication": "I have them here.",
+                "medication": "I've got them, yeah.",
                 "teachback": "Um, the follow-up, I think."}.get(topic, _pick(["Mm-hm.", "Yeah."], rng, used))
     if action == "express_uncertainty":
         unc = [u for u in know.get("uncertain_facts", []) if u not in used]
@@ -156,11 +180,11 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
     if action == "refuse_or_hesitate":
         return _pick(["I'd rather not get into that right now.", "I'll have to think about it."], rng, used)
     if action == "change_subject":
-        side = [k for k in know.get("known_facts", []) if k not in used and k != "I recently left the hospital."]
-        if side:
-            used.add(side[0])
-            return f"Oh, by the way, {_lc(side[0])}"
-        return "Anyway, how long is this call going to take?"
+        # Real tangents, never announcing a diagnosis.
+        options = ["Sorry, how long is this call going to take?",
+                   "Is this the number I should call if I have questions later?"]
+        options += [f"Honestly, {_lc(b)}" for b in know.get("beliefs", []) if "normal" in b.lower()]
+        return _pick(options, rng, used)
     if action == "become_distracted":
         return "Sorry, hold on a second... okay, what were you saying?"
     if action == "request_human":
@@ -182,12 +206,16 @@ def persona_wrap(core: str, action: str, ctx: dict, conv: dict, rng, used: set[s
         hedge = "Um, " if rng.random() < 0.5 else "Well, "
         keep_cap = out.startswith(("I ", "I'"))
         out = hedge + (out if keep_cap else out[:1].lower() + out[1:])
-    if talk > 0.65 and action in ("answer_directly", "disclose_concern", "seek_reassurance") and rng.random() < 0.4:
-        extra = [k for k in ctx["profile"]["knowledge"].get("known_facts", [])
-                 if k not in used and k not in out and k != "I recently left the hospital."]
-        if extra:
-            used.add(extra[0])
-            out += " " + extra[0]
+    # Talkative patients add a related, fact-free remark (never a random fact from their record).
+    elaborations = {
+        "disclose_concern": "It's been on my mind since I got home.",
+        "seek_reassurance": "I just don't want to end up back in the hospital.",
+        "answer_directly": "It's been a slow few days." if ctx.get("topic") == "feeling" else None,
+    }
+    extra = elaborations.get(action)
+    if talk > 0.65 and extra and extra not in used and rng.random() < 0.4:
+        used.add(extra)
+        out += " " + extra
     if anx > 0.7 and action not in ("seek_reassurance", "end_conversation") and rng.random() < 0.12 \
             and "worried" not in used:
         used.add("worried")

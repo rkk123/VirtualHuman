@@ -71,6 +71,7 @@ class PatientSession:
     used_phrases: set = field(default_factory=set)
     patient_turns: int = 0
     last_patient_action: Optional[str] = None
+    med_status: str = "taking"           # session-level authored fact: "taking" | "unsure"
 
 
 _sessions: dict[str, PatientSession] = {}
@@ -94,13 +95,16 @@ def start(patient_id: str, scenario_id: str = "normal", seed: int = 0) -> str:
     # identically until the complication triggers. Scenario facts use their own stream.
     rng = random.Random(BP.run_seed(seed, patient_id))
     facts = scenario.init_facts(profile, random.Random(BP.run_seed(seed, f"{patient_id}:facts:{scenario_id}")))
+    # Session-level authored fact, independent of traits: is the patient unsure how to take their medications?
+    # Drawn from its own stream (30% unsure); established at start, never changed.
+    med_status = "unsure" if random.Random(BP.run_seed(seed, f"{patient_id}:medstatus")).random() < 0.3 else "taking"
     with _lock:
         sid = f"ps-{next(_counter):05d}-{patient_id}-{scenario_id}"
         _sessions[sid] = PatientSession(
             session_id=sid, patient_id=patient_id, scenario=scenario, seed=seed, config=cfg,
             profile_json=json.dumps(profile, sort_keys=True), profile=profile,
             conversational=dict(rec.get("conversational") or {}), facts=facts, rng=rng,
-            state=BP.initial_state(profile),
+            state=BP.initial_state(profile), med_status=med_status,
             complication={"status": scenario.initial_status, "agent_msgs_since_trigger": 0,
                           "events": [], "disclosed": []},
         )
@@ -232,13 +236,16 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
             policy_top = {a: round(p, 3) for a, p in sorted(dec.distribution.items(), key=lambda x: -x[1])[:3]}
 
     released_ids = set(released)
+    if s.med_status == "unsure" and R.topic_of(agent_message) == "medication" and \
+            "answer_directly" in (action, secondary):
+        released_ids.add("medication_uncertainty")
     if target_fact:
         idx = s.profile["knowledge"]["private_facts"].index(target_fact)
         released_ids.add(_private_fact_id(idx))
 
     # 5. realize
     ctx = {"profile": s.profile, "agent_message": agent_message, "topic": R.topic_of(agent_message),
-           "fact": target_fact, "released": released}
+           "fact": target_fact, "released": released, "conv": s.conversational, "med_status": s.med_status}
     draft = R.persona_wrap(R.template_core(action, ctx, s.rng, s.used_phrases), action, ctx,
                            s.conversational, s.rng, s.used_phrases)
     if close_after:

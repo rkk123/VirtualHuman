@@ -51,6 +51,8 @@ Run the example, which is hardcoded agent messages and not a runner:
   | `old_reading` | diabetes | 118 mg/dL from about 9 days ago, before admission | agent asks for a reading | number given without its date. Date revealed when asked ("when was that", "how recent"), or automatically on the 2nd message after | date revealed |
   | `difficulty_using_device` | diabetes | the meter showed an error, so there's no reading | agent asks for a reading | "I don't have a number". The error is described when asked about the meter or what happened, or automatically on the 2nd message after | difficulty described |
 
+- **Reading context:** a fasting question ("was that before breakfast?") is answered from scenario facts. The patient's own reading was taken before breakfast. With the household member's reading, the patient isn't sure of the conditions ("I just have the number written down"), which hints that something's off but doesn't reveal it. With the old reading, they don't remember.
+- **Medications:** real drug names chosen to fit each synthetic condition (for example metformin and lisinopril). They carry no doses or instructions beyond "per discharge paperwork". Patients with low history recall name only the first one. At session start a seeded draw also fixes whether the patient is unsure how to take them (30%); they say so when asked directly, as fact id `medication_uncertainty`.
 - **Readings** are explicit synthetic demo values set in `scenarios.READING_CONFIG`. They are not clinical targets, and the module gives no treatment or device instructions.
 - **Separate facts:** scenario facts are fixed when the session starts and kept apart from the profile, which is never mutated.
 
@@ -96,7 +98,7 @@ You can also call `configure(...)` in code. Each session takes a snapshot of the
 .venv/bin/python -m pytest tests -q
 ```
 
-70 passed: 27 simulator tests in `tests/test_patient_simulator.py`, 43 population and policy tests. The simulator tests cover:
+73 passed, 1 skipped (the check against the real HINTS file, which is not in the repo): 31 simulator tests in `tests/test_patient_simulator.py`, 43 population and policy tests. The simulator tests cover:
 - independent sessions and an unchanged profile;
 - identical mock output for the same seed and messages;
 - variety across seeds;
@@ -114,6 +116,6 @@ You can also call `configure(...)` in code. Each session takes a snapshot of the
 - **Uncalibrated heuristics:** policy probabilities, state updates and persona wording are authored and not fitted to real conversations.
 - **Brittle message analysis:** signals and topics come from keyword rules. Unusual wording can be missed (for example, a reading request that never says "reading", "sugar" or "glucose").
 - **Patients don't volunteer readings:** the reading complications only start when the agent asks for a reading.
-- **Repetitive templates:** wording repeats over long calls, and answers to off-topic questions are generic.
+- **Repetitive templates:** wording repeats over long calls, and answers to off-topic questions are generic. Talkative patients add only short, fact-free remarks. Changing the subject is a real tangent and never a recited diagnosis.
 - **One reading type:** only glucose is implemented, so only diabetes profiles are compatible with the three complications.
 - **Memory only:** sessions live in memory, are lost on restart, and are protected by a lock but not built for many processes.

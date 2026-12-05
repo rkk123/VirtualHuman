@@ -1,5 +1,5 @@
 {
-  "_note": "SYNTHETIC, AUTHORED demo fixtures for glucose-reading scenarios. Not derived from HINTS or any real person. Behavioral values are authored assumptions. Readings used by scenarios are configured in patient_simulator/scenarios.py, not here. patient_003 exists so the interface example in the team proposal runs verbatim.",
+  "_note": "SYNTHETIC, AUTHORED demo fixtures for glucose-reading scenarios. Not derived from HINTS or any real person. Behavioral values are authored assumptions. Medication names are real drug names used for demo realism (no doses or instructions). Readings used by scenarios are configured in patient_simulator/scenarios.py, not here. patient_003 exists so the interface example in the team proposal runs verbatim.",
   "patients": [
     {
       "profile": {
@@ -13,11 +13,11 @@
           ],
           "medications": [
             {
-              "name": "medication A",
+              "name": "metformin",
               "instructions": "per discharge paperwork"
             },
             {
-              "name": "medication B",
+              "name": "lisinopril",
               "instructions": "per discharge paperwork"
             }
           ],
@@ -44,7 +44,7 @@
             "I recently left the hospital.",
             "I have diabetes.",
             "I have high blood pressure.",
-            "I was sent home with some medicines and paperwork about them.",
+            "I was sent home with metformin and lisinopril, and paperwork about them.",
             "I was asked to check my blood sugar at home.",
             "I have been dealing with fatigue."
           ],
@@ -98,7 +98,7 @@
           ],
           "medications": [
             {
-              "name": "medication A",
+              "name": "metformin",
               "instructions": "per discharge paperwork"
             }
           ],
@@ -124,8 +124,8 @@
           "known_facts": [
             "I recently left the hospital.",
             "I have diabetes.",
-            "I was sent home with some medicines and paperwork about them.",
             "I was asked to check my blood sugar at home.",
+            "I was sent home with metformin, and paperwork about them.",
             "I have been dealing with thirst."
           ],
           "uncertain_facts": [
@@ -178,11 +178,11 @@
           ],
           "medications": [
             {
-              "name": "medication A",
+              "name": "metformin",
               "instructions": "per discharge paperwork"
             },
             {
-              "name": "medication B",
+              "name": "lisinopril",
               "instructions": "per discharge paperwork"
             }
           ],
@@ -209,7 +209,7 @@
             "I recently left the hospital.",
             "I have diabetes.",
             "I have high blood pressure.",
-            "I was sent home with some medicines and paperwork about them.",
+            "I was sent home with metformin and lisinopril, and paperwork about them.",
             "I was asked to check my blood sugar at home.",
             "I have been dealing with fatigue."
           ],

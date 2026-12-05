@@ -69,7 +69,9 @@ def build_knowledge(clinical: dict, behavior: dict) -> dict:
         if s not in known:
             known.append(s)
     if clinical["medications"]:
-        known.append("I was sent home with some medicines and paperwork about them.")
+        names = [m["name"] for m in clinical["medications"]]
+        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        known.append(f"I was sent home with {listed}, and paperwork about them.")
     for sym in clinical.get("symptoms", []):
         known.append(f"I have been dealing with {sym}.")
 
