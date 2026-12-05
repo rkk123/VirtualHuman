@@ -92,6 +92,11 @@ def scenario_signals(text: str) -> dict[str, int]:
     # Asking for a FUTURE check ("could you check tomorrow and call us?") is not a request for an existing reading.
     future = re.search(r"\b(tomorrow|tonight|later|next time|from now on|going forward)\b", t)
     out["asks_for_reading"] = int(bool(re.search(_READING_TERM, t) and re.search(_REQUEST_FORM, t) and not future))
+    # "doesn't sign you up" / "you don't have to enroll" reassure; they are not pressure.
+    if out.get("pressures_enrollment") and re.search(
+            r"(doesn't|does not|won't|will not|don't|do not|wouldn't|not)( have to)?\s+(\w+\s+){0,2}"
+            r"(sign you up|enroll|join|participate)", t):
+        out["pressures_enrollment"] = 0
     if future:
         out["asks_fasting"] = 0
     return out

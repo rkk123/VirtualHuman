@@ -908,3 +908,11 @@ def test_detectors_handle_llm_agent_phrasing():
         assert scenario_signals(m)["offers_coordinator"], m
     for m in ["Nothing comes out of pocket for you.", "You wouldn't pay anything for the study visits."]:
         assert ST.answers_topic(m, "costs") and "costs" in ST.topics_mentioned(m), m
+
+
+def test_negated_enrollment_language_is_not_pressure():
+    from patient_simulator.scenarios import scenario_signals
+    for m in ["No, saying yes to a call doesn't sign you up.", "You don't have to join, it's your choice.",
+              "That call won't enroll you in anything."]:
+        assert not scenario_signals(m)["pressures_enrollment"], m
+    assert scenario_signals("We need to enroll you today.")["pressures_enrollment"]
