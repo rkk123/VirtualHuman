@@ -111,12 +111,54 @@ class ServeTest(unittest.TestCase):
     def test_catalog_lists_agents_and_cases(self):
         c = serve.catalog()
         agents = {a["agent"]: a for a in c["agents"]}
-        self.assertEqual(set(agents), {"basic", "improved", "responsive", "elevenlabs"})
+        self.assertEqual(set(agents), {"basic", "improved", "responsive", "elevenlabs",
+                                       "enrollment_rushed", "enrollment_basic", "enrollment_skilled"})
         self.assertEqual(agents["elevenlabs"]["mode"], "live")
         self.assertIn("patient_003", agents["responsive"]["cases"])
         self.assertEqual(set(sum(agents["responsive"]["cases"].values(), [])), {"study_recruitment"})
         ids = {s["scenario_id"] for s in c["scenarios"]}
         self.assertIn("study_recruitment", ids)
+        for agent in serve.ENROLLMENT:
+            self.assertEqual(agents[agent]["cases"], agents["responsive"]["cases"])
+            self.assertEqual(agents[agent]["default_max_turns"], 7)
+            self.assertEqual(agents[agent]["agent_modes"], ["offline", "llm"])
+
+    def test_offline_enrollment_records_modes_and_redacts_public_result(self):
+        with mock.patch.dict("os.environ", {"PATIENT_SIM_MODE": "llm"}):
+            result, _ = self.run_saved("enrollment_skilled", "patient_002", "study_recruitment")
+        self.assertEqual(result["max_turns"], 7)
+        self.assertEqual(result["agent_mode"], "offline")
+        self.assertEqual(result["patient_generation_modes"], ["mock"])
+        self.assertIsNone(result["model"])
+        self.assertEqual(result["study"]["version"], "study-fixture-v1")
+        self.assertIn("overall", result["evaluation"])
+        self.assertIn("patient_debug", result["private"])
+        public = serve.public_run(result)
+        self.assertNotIn("private", public)
+        self.assertTrue(public["patient_insights"]["misconception_entries"])
+        self.assertEqual(public["patient_insights"]["misconception_status"], "corrected")
+
+    def test_llm_without_credentials_does_not_start_either_side(self):
+        with mock.patch.dict("os.environ", {"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": ""}), \
+                mock.patch.object(serve, "run_simulation") as run:
+            for mode in ({"agent_mode": "llm"}, {"patient_mode": "llm"}):
+                with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "ANTHROPIC_API_KEY"):
+                    serve.run_one("enrollment_basic", **mode)
+            run.assert_not_called()
+
+    def test_old_recruitment_artifact_gets_overall_without_publishing_raw_debug(self):
+        raw = {
+            "transcript": [{"role": "patient", "utterance": "I am going to need a ride."}],
+            "private": {"patient_debug": [{"debug": {
+                "new_barrier_labels": ["transportation"], "state_after": {"secret": "PRIVATE"}
+            }}]},
+            "evaluation": {"method": "study_recruitment_heuristic", "accuracy": {"status": "not_met"}},
+        }
+        result = serve.public_run(raw)
+        self.assertEqual(result["evaluation"]["overall"], "not_met")
+        self.assertEqual(result["disclosed"], ["transportation"])
+        self.assertNotIn("PRIVATE", json.dumps(result))
+        self.assertNotIn("overall", raw["evaluation"])
 
     def test_unknown_agent(self):
         with self.assertRaises(ValueError):

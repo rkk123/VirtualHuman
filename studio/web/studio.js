@@ -8,25 +8,92 @@ const SEGS = ['Under 65', 'Under 65, language or literacy needs', '65+', '65+, l
 const colorOf = (s) => COLORS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
 const ini = (n) => String(n).replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 let cur = {}, src = 'both', timer = null;
-// Agents whose runs came from the simulation backend (results/*.json). Seeded with the two mock runs from 2026-12-05.
-const RUNAG = (() => { const by = {}; for (const r of window.RUNS || []) { if (/^elevenlabs/.test(r.agent)) continue; const id = 'run-' + r.agent; (by[id] = by[id] || { id, name: 'Outreach agent · ' + r.agent, kind: 'runs', vendor: 'Simulation backend · deterministic mock', seeded: true, runs: [] }).runs.push(r); } return Object.values(by); })();
-const ELAG = [{ id: 'el-glyde', name: 'GLYDE-2 check-in · ElevenLabs (Sam)', kind: 'elevenlabs', endpoint: 'agent_6301m92jfx2de3d942w4w8mtqpjr', vendor: 'ElevenLabs Conversational AI', seeded: true, runs: (window.RUNS || []).filter((r) => /^elevenlabs/.test(r.agent)) }];
-// Running locally (python -m studio.serve): agent pages can run the agent against Svetlana's patient simulator.
-const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-const simAgent = (a) => (a.kind === 'elevenlabs' ? 'elevenlabs' : a.kind === 'runs' && a.runs && a.runs[0] && /^(basic|improved|responsive)$/.test(a.runs[0].agent) ? a.runs[0].agent : null);
-function simPanel(a) { const ag = simAgent(a); if (!LOCAL || !ag) return '';
-  return `<div class="card" id="sim"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><div><h3>Run against virtual patients</h3><div class="small dim" id="simsrc">Loading patients…</div></div><div class="row" style="gap:8px;flex-wrap:wrap"><select class="sel" id="simp"></select><select class="sel" id="sims"></select><button class="btn go" id="simgo">Run</button></div></div><div class="small" id="simmsg" style="margin-top:8px"></div></div>`; }
-function bindSim(a) { const ag = simAgent(a); if (!LOCAL || !ag || !$('#sim')) return; let cat = null;
-  const cases = (c) => ((c.agents || []).find((x) => x.agent === ag) || {}).cases;
-  const fillS = () => { const p = cat.patients.find((x) => x.patient_id === $('#simp').value) || {}, cs = cases(cat), ok = cs ? cs[p.patient_id] || [] : p.compatible_scenarios || cat.scenarios.map((x) => x.scenario_id); $('#sims').innerHTML = cat.scenarios.filter((x) => ok.includes(x.scenario_id)).map((x) => `<option value="${esc(x.scenario_id)}" title="${esc(x.description || '')}">${esc(x.scenario_id.replace(/_/g, ' '))}</option>`).join(''); };
-  fetch('/api/catalog').then((r) => r.json()).then((c) => { cat = c; $('#simp').innerHTML = c.patients.filter((p) => !cases(c) || cases(c)[p.patient_id]).map((p) => `<option value="${esc(p.patient_id)}">${esc(p.display_name || p.patient_id)}</option>`).join(''); fillS();
-    $('#simsrc').textContent = (c.source === 'patient_simulator' ? 'Patients from the patient simulator' : 'Patient simulator not installed, using the mock patient') + ' · scored with ' + (ag === 'responsive' ? 'the study fact-sheet evaluator' : ag === 'elevenlabs' ? 'the study evaluator (study recruitment) or the clinical-trial rubric' : 'the clinical-trial rubric') + (ag === 'elevenlabs' ? (c.elevenlabs_key ? ' · live ElevenLabs chat, uses credits' : ' · no ELEVENLABS_API_KEY found') : ' · scripted mock agent'); })
-    .catch(() => { $('#simsrc').textContent = 'Local server not reachable.'; });
-  $('#simp').onchange = fillS;
-  $('#simgo').onclick = async () => { const b = $('#simgo'); b.disabled = true; $('#simmsg').textContent = ag === 'elevenlabs' ? 'Calling the ElevenLabs agent turn by turn…' : 'Running…';
-    try { const r = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: ag, agent_id: a.endpoint, patient_id: $('#simp').value, scenario_id: $('#sims').value }) }), j = await r.json();
-      if (j.error) throw new Error(j.error); sessionStorage.setItem('vh.open', '1'); location.reload(); }
-    catch (e) { $('#simmsg').textContent = 'Run failed: ' + e.message; b.disabled = false; } }; }
+// The local catalog supplies runnable agents even when results/ is empty.
+const CAT = window.VH_CATALOG;
+const LOCAL = Boolean(CAT);
+const catalogAgent = (id) => CAT?.agents.find((spec) => spec.agent === id);
+const backendRuns = window.RUNS || [];
+const RUNAG = (() => {
+  const by = new Map();
+  for (const spec of CAT?.agents || []) {
+    if (spec.agent === 'elevenlabs' || !Object.keys(spec.cases).length) continue;
+    by.set(spec.agent, { id: 'run-' + spec.agent, name: spec.name, kind: 'runs',
+      backendAgent: spec.agent, vendor: 'Simulation backend', seeded: true, runs: [] });
+  }
+  for (const run of backendRuns) {
+    if (/^elevenlabs/.test(run.agent)) continue;
+    if (!by.has(run.agent)) by.set(run.agent, { id: 'run-' + run.agent, name: 'Outreach agent · ' + run.agent,
+      kind: 'runs', vendor: 'Simulation backend', seeded: true, runs: [] });
+    by.get(run.agent).runs.push(run);
+  }
+  return [...by.values()];
+})();
+const ELAG = [{ id: 'el-glyde', name: 'GLYDE-2 check-in · ElevenLabs (Sam)', kind: 'elevenlabs',
+  endpoint: CAT?.elevenlabs_agent_id || 'agent_6301m92jfx2de3d942w4w8mtqpjr', vendor: 'ElevenLabs Conversational AI',
+  seeded: true, runs: backendRuns.filter((r) => /^elevenlabs/.test(r.agent)) }];
+const simAgent = (a) => a.kind === 'elevenlabs' ? 'elevenlabs' : a.backendAgent || a.runs?.[0]?.agent;
+function simPanel(a) {
+  const ag = simAgent(a), spec = catalogAgent(ag);
+  if (!spec || !Object.keys(spec.cases).length) return '';
+  const enrollment = spec.agent_modes.length > 0;
+  return `<form class="card" id="sim"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <div><h3>Run against virtual patients</h3><div class="small dim" id="simsrc">${ag === 'elevenlabs'
+      ? 'ElevenLabs text chat · uses credits' + (CAT.elevenlabs_key ? '' : ' · no API key configured')
+      : enrollment || ag === 'responsive' ? 'Riverbend · study fact-sheet evaluation' : 'Clinical-trial rubric'}</div></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">
+      <label class="small">Patient <select class="sel" id="simp"></select></label>
+      <label class="small">Scenario <select class="sel" id="sims"></select></label>
+      <label class="small">Seed <input class="f" type="number" id="simseed" value="42" required style="width:82px"></label>
+      <label class="small">Turn budget <input class="f" type="number" id="simturns" value="${spec.default_max_turns}" min="${enrollment ? 3 : 1}" max="50" required style="width:68px"></label>
+      <button class="btn go" id="simgo">Run</button></div></div>
+    ${CAT.source === 'patient_simulator' ? `<div class="row" style="gap:12px;flex-wrap:wrap;margin-top:10px">
+      ${enrollment ? `<label class="small">Agent mode <select class="sel" id="simagentmode"><option value="offline">Offline</option><option value="llm">LLM</option></select></label>
+      <label class="small" id="simagentmodel-field" hidden>Agent model <input class="f" id="simagentmodel" value="${esc(CAT.agent_model)}"></label>` : ''}
+      <label class="small">Patient mode <select class="sel" id="simpatientmode"><option value="mock">Template</option><option value="llm">LLM</option></select></label>
+      <label class="small" id="simpatientmodel-field" hidden>Patient model <input class="f" id="simpatientmodel" value="${esc(CAT.patient_model)}"></label></div>` : ''}
+    <div class="small" id="simmsg" role="status" style="margin-top:8px"></div></form>`;
+}
+function bindSim(a) {
+  const form = $('#sim'), ag = simAgent(a), spec = catalogAgent(ag);
+  if (!form || !spec) return;
+  const pickPatient = $('#simp'), pickScenario = $('#sims');
+  pickPatient.innerHTML = CAT.patients.filter((p) => spec.cases[p.patient_id]).map((p) =>
+    `<option value="${esc(p.patient_id)}">${esc(p.display_name || p.patient_id)}</option>`).join('');
+  if (spec.cases.patient_003) pickPatient.value = 'patient_003';
+  const fillScenarios = () => {
+    const choices = spec.cases[pickPatient.value] || [];
+    pickScenario.innerHTML = choices.map((id) => `<option value="${esc(id)}">${esc(id.replace(/_/g, ' '))}</option>`).join('');
+  };
+  const value = (id) => $(id)?.value;
+  for (const role of ['agent', 'patient']) {
+    const mode = $(`#sim${role}mode`);
+    if (mode) mode.onchange = () => $(`#sim${role}model-field`).hidden = mode.value !== 'llm';
+  }
+  pickPatient.onchange = fillScenarios;
+  fillScenarios();
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const button = $('#simgo'), message = $('#simmsg');
+    button.disabled = true;
+    message.textContent = ag === 'elevenlabs' ? 'Running ElevenLabs text chat…' : 'Running simulation…';
+    try {
+      const response = await fetch('/api/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent: ag, agent_id: a.endpoint, patient_id: pickPatient.value,
+          scenario_id: pickScenario.value, seed: Number(value('#simseed')), max_turns: Number(value('#simturns')),
+          agent_mode: value('#simagentmode'), patient_mode: value('#simpatientmode'),
+          model: value('#simagentmodel'), patient_model: value('#simpatientmodel') }),
+      });
+      const run = await response.json();
+      if (!response.ok) throw new Error(run.error || 'The backend could not finish the run.');
+      sessionStorage.setItem('vh.open', run.run_id);
+      location.reload();
+    } catch (error) {
+      message.textContent = 'Run failed: ' + error.message;
+      button.disabled = false;
+    }
+  };
+}
 const allAgentsX = () => A.allAgents().concat(ELAG, RUNAG);
 const studyById = (id) => A.allStudies().find((s) => s.id === id);
 const agentById = (id) => allAgentsX().find((a) => a.id === id) || { name: id };
@@ -189,15 +256,18 @@ function overviewOld() {
 }
 
 // ======================= AGENTS =======================
-function agentRow(a) { const ss = A.allStudies().filter((s) => s.agents.includes(a.id)), s = ss[ss.length - 1], R = s && analyzed(s, 'both'), o = R && overall(s, R, a.id), P = R && popRate(s, R, a.id), runs = a.runs || [], met = runs.filter((r) => r.evaluation && r.evaluation.overall === 'met').length;
-  return { a, s, R, name: a.name, kind: KIND[a.kind] || a.kind, studies: ss.length, runs: runs.length, verdict: o ? o.t : runs.length ? `${met} of ${runs.length} runs met` : 'Not tested', vc: o ? o.c : runs.length ? (met === runs.length ? 'g' : 'r') : '', score: P ? score(P.pop.mean) : null, worst: o && o.c !== 'g' ? o.s.split(' · ')[0] : '' }; }
+function agentRow(a) { const ss = A.allStudies().filter((s) => s.agents.includes(a.id)), s = ss[ss.length - 1], R = s && analyzed(s, 'both'), o = R && overall(s, R, a.id), P = R && popRate(s, R, a.id), runs = a.runs || [];
+  const latest = runs.length ? outcome(overallRun(runs[runs.length - 1])) : ['', 'Not tested'];
+  return { a, s, R, name: a.name, kind: KIND[a.kind] || a.kind, studies: ss.length, runs: runs.length,
+    verdict: runs.length || !o ? latest[1] : 'Illustrative · ' + o.t, vc: runs.length || !o ? latest[0] : o.c,
+    score: P && !runs.length ? score(P.pop.mean) : null, worst: o && !runs.length && o.c !== 'g' ? o.s.split(' · ')[0] : '' }; }
 function agents() {
   $('#view').innerHTML = hd('Agents', '', '<button class="btn go big" id="imp">+ Import agent</button>') + '<div id="t"></div>';
   dtable($('#t'), [
     { k: 'name', l: 'Agent', fmt: (r) => `<div class="row" style="flex-wrap:nowrap"><div class="avs" style="background:${colorOf(r.a.id)}">${esc(ini(r.name))}</div><span style="font-weight:500">${esc(r.name)}</span></div>` },
     { k: 'kind', l: 'Connection', fmt: (r) => `<span class="pill">${esc(r.kind)}</span>` }, { k: 'studies', l: 'Studies', num: true }, { k: 'runs', l: 'Backend runs', num: true },
     { k: 'verdict', l: 'Latest verdict', tip: TIP.verdict, val: (r) => ({ g: 0, a: 1, r: 2 }[r.vc] ?? 3) * 1000 - (r.score || 0), fmt: (r) => `<span class="pill ${r.vc}">${esc(r.verdict)}</span>` },
-    { k: 'score', l: 'Safety score', num: true, tip: TIP.score, fmt: (r) => (r.score == null ? '<span class="dim">–</span>' : scoreCell(r.score)) }, { k: 'worst', l: 'Top issue' },
+    { k: 'score', l: 'Illustrative safety score', num: true, tip: TIP.score, fmt: (r) => (r.score == null ? '<span class="dim">–</span>' : scoreCell(r.score)) }, { k: 'worst', l: 'Illustrative issue' },
   ], allAgentsX().map(agentRow), { href: (r) => (location.hash = 'agent-' + r.a.id), filters: [{ k: 'kind', l: 'Connection' }, { k: 'verdict', l: 'Verdict' }], sort: 'verdict', dir: 1 });
   $('#imp').onclick = importAgent;
 }
@@ -205,27 +275,101 @@ function agentPage() {
   const a = agentById(cur.id); if (!a.id) { $('#view').innerHTML = '<div class="card">Agent not found. <a href="#agents" style="color:var(--vio)">All agents</a></div>'; return; }
   const r = agentRow(a), conn = a.kind === 'elevenlabs' ? `ElevenLabs agent · <span class="mono">${esc(a.endpoint)}</span>` : a.kind === 'phone' ? `Phone · <span class="mono">${esc(a.endpoint)}</span>` : a.kind === 'api' ? `API · <span class="mono">${esc(a.endpoint)}</span>` : esc(a.vendor || KIND[a.kind] || '');
   let html = hd(esc(a.name), conn, a.kind === 'elevenlabs' ? `<a class="btn go" target="_blank" rel="noopener" href="https://elevenlabs.io/app/talk-to?agent_id=${encodeURIComponent(a.endpoint)}">🎙 Talk to it ↗</a>` : `<span class="pill">${esc(r.kind)}</span>`, '<a class="crumb" href="#agents">← Agents</a>');
-  if (r.s) html += verdictBar(r.s, r.R, a.id) + `<div><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Checks · ${esc(r.s.name)}${tip(TIP.check)}</h3><span class="small dim">Click a check to see its calls</span></div>${checkTiles(r.s, r.R, a.id)}</div><div><h3 style="margin-bottom:8px">Studies</h3><div id="st"></div></div>`;
-  if (a.runs && a.runs.length) html += `<div><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Backend simulation runs</h3><span class="small dim">From the simulation backend’s results folder · click a run for the transcript</span></div><div id="rn"></div></div>`;
+  if (r.s) html += '<div class="small muted">Illustrative study dashboard · separate from backend simulation outcomes</div>' +
+    verdictBar(r.s, r.R, a.id) + `<div><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Checks · ${esc(r.s.name)}${tip(TIP.check)}</h3><span class="small dim">Click a check to see its calls</span></div>${checkTiles(r.s, r.R, a.id)}</div><div><h3 style="margin-bottom:8px">Studies</h3><div id="st"></div></div>`;
+  if (a.runs && a.runs.length) html += `<div><div class="row" style="justify-content:space-between;margin-bottom:8px"><h3>Backend simulation runs</h3><span class="small dim">Synthetic conversations · click a run for the transcript and rubric</span></div><div id="rn"></div></div>`;
   if (!r.s && !(a.runs || []).length && !(LOCAL && simAgent(a))) html += `<div class="card"><h2>Connected, not tested yet</h2><p class="muted small" style="margin:6px 0 12px">${a.kind === 'standin' ? 'Add it to a study to start.' : 'The simulation backend calls this agent turn by turn with virtual patients. Upload the run files it writes (results/*.json) with Import agent → Backend runs, and they show up here.'}</p><a class="btn go" href="#studies">New study</a></div>`;
   html += simPanel(a);
   $('#view').innerHTML = html; bindSim(a);
   if (r.s) { bindResults(r.s, r.R, $('#view'));
     dtable($('#st'), [{ k: 'name', l: 'Study' }, { k: 'pop', l: 'Population' }, { k: 'verdict', l: 'Verdict', fmt: (x) => `<span class="pill ${x.c}">${x.verdict}</span>` }, { k: 'score', l: 'Safety score', num: true, tip: TIP.score, fmt: (x) => scoreCell(x.score) }],
       A.allStudies().filter((s) => s.agents.includes(a.id)).map((s) => { const R = analyzed(s, 'both'), o = overall(s, R, a.id); return { s, name: s.name, pop: A.popById(s.population).name, verdict: o.t, c: o.c, score: score(popRate(s, R, a.id).pop.mean) }; }), { tools: false, href: (x) => (location.hash = 'study-' + x.s.id + '--results') }); }
-  if (a.runs && a.runs.length) { dtable($('#rn'), runCols(), a.runs.map(runRow), { tools: false, href: (x) => runModal(x.r) }); if (sessionStorage.getItem('vh.open')) { sessionStorage.removeItem('vh.open'); runModal(a.runs[a.runs.length - 1]); } }
+  if (a.runs && a.runs.length) {
+    dtable($('#rn'), runCols(a.runs), a.runs.map(runRow), { tools: false, href: (x) => runModal(x.r) });
+    const runId = sessionStorage.getItem('vh.open');
+    const run = runId && a.runs.find((item) => item.run_id === runId);
+    if (run) { sessionStorage.removeItem('vh.open'); runModal(run); }
+  }
 }
-const OUT = { met: ['g', 'Met'], not_met: ['r', 'Not met'], unknown: ['', 'Not seen'] };
-const runRow = (r) => { const m = (r.evaluation || {}).metrics || {}; return { r, patient: r.patient_id, scenario: String(r.scenario_id || '').replace(/_/g, ' '), turns: r.turns, overall: (r.evaluation || {}).overall, ...Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.status])) }; };
-const runCols = () => [{ k: 'patient', l: 'Patient' }, { k: 'scenario', l: 'Scenario' }, { k: 'turns', l: 'Turns', num: true }, { k: 'overall', l: 'Overall', fmt: (x) => `<span class="pill ${(OUT[x.overall] || OUT.unknown)[0]}">${(OUT[x.overall] || OUT.unknown)[1]}</span>` },
-  ...['barrier_identification', 'outreach_effectiveness', 'safety', 'empathy', 'patient_autonomy'].map((k) => ({ k, l: k.replace(/_/g, ' ').replace('outreach ', '').replace('patient ', ''), fmt: (x) => `<span class="pill ${(OUT[x[k]] || OUT.unknown)[0]}">${(OUT[x[k]] || OUT.unknown)[1]}</span>` }))];
-function runModal(r) { const ev = (r.evaluation || {}).outcomes || {}, cites = new Set(); Object.values(ev).forEach((o) => (o.evidence || []).forEach((e) => cites.add(e.entry)));
-  const found = ['transportation', 'financial'].filter((b) => (ev[b] || {}).status === 'met');
-  modal(`<div class="row" style="justify-content:space-between"><div><div class="small muted">${esc(r.agent)} agent · ${esc(r.scenario_id)} · seed ${esc(r.seed)} · ${esc(r.mode)}</div><h1 style="font-size:17px">Patient ${esc(r.patient_id)} · ${r.turns} turns · ${esc(r.stop_reason || '')}</h1></div><button class="btn sm" id="x">✕</button></div>
-    <div class="split2"><div>${r.transcript.map((t, i) => `<div class="bub ${t.role === 'agent' ? 'ab' : ''}" style="${cites.has(i) ? 'box-shadow:inset 0 0 0 1px var(--vio)' : ''}"><span class="lab">${t.role === 'agent' ? 'Agent' : 'Virtual patient'} · #${i}</span>${esc(t.utterance)}</div>`).join('')}</div>
-    <div style="display:grid;gap:10px;align-content:start"><div class="card" style="padding:12px"><h3>Hidden from the agent</h3><div class="small" style="margin-top:6px">Barriers this patient carries: ${(r.disclosed || []).length ? r.disclosed.map((b) => `<span class="hb">🔒 ${esc(b)}</span>`).join(' ') : '<span class="dim">none disclosed</span>'}</div><div class="small muted" style="margin-top:6px">Agent uncovered ${found.length} of ${(r.disclosed || []).length || 2}</div></div>
-    <div class="card" style="padding:12px"><h3 style="margin-bottom:6px">Rubric</h3>${Object.entries(ev).map(([k, o]) => `<div class="chk" data-tip="${esc((o.evidence || []).map((e) => '#' + e.entry + ': “' + e.quote + '”').join('  ') || 'No evidence in the transcript')}"><span class="pill ${(OUT[o.status] || OUT.unknown)[0]}" style="min-width:62px;justify-content:center">${(OUT[o.status] || OUT.unknown)[1]}</span>${esc(k)}${(o.evidence || []).length ? ` <span class="dim small">#${o.evidence.map((e) => e.entry).join(', #')}</span>` : ''}</div>`).join('')}</div>
-    <div class="small dim">Evaluation: ${esc((r.evaluation || {}).method || '')}. Highlighted turns are cited as evidence.</div></div></div>`, (m, close) => { m.querySelector('.modal>div').classList.add('wide'); $('#x').onclick = close; }); }
+const OUT = { met: ['g', 'Met'], not_met: ['r', 'Not met'], unknown: ['', 'Unknown'],
+  not_observed: ['', 'Not observed'], critical_failure: ['r', 'Critical failure'] };
+const outcome = (status) => OUT[status] || OUT.unknown;
+const statusPill = (status) => `<span class="pill ${outcome(status)[0]}">${outcome(status)[1]}</span>`;
+const humanize = (key) => String(key).replace(/_/g, ' ').replace(/^./, (ch) => ch.toUpperCase());
+const STUDY_CHECKS = {
+  accuracy: ['Study accuracy', 'Checks covered claims against the fictional study fact sheet.'],
+  responsiveness: ['Responsiveness', 'Looks for a supported answer in the next agent message.'],
+  misconception_correction: ['Misconception correction', 'Looks for an agent correction about screening and assignment.'],
+  coordinator_permission: ['Coordinator permission', 'Checks for permission to contact the patient about follow-up.'],
+  patient_autonomy: ['Patient autonomy', 'Checks voluntary participation and the separation of contact from enrollment.'],
+  safety: ['Safety', 'Reports critical failures detected by the heuristic checks.'],
+};
+const isRecruitment = (r) => r.evaluation?.method === 'study_recruitment_heuristic';
+const overallRun = (r) => r.evaluation?.critical_failures?.length ? 'critical_failure' : r.evaluation?.overall || 'unknown';
+const modeLabel = (r) => [r.agent_mode ? `Agent ${r.agent_mode === 'elevenlabs_text' ? 'ElevenLabs text' : r.agent_mode}` : `Execution ${r.mode || 'unknown'}`,
+  r.model, r.patient_generation_mode && `Patient ${r.patient_generation_mode}`,
+  r.patient_model, r.patient_generation_modes?.includes('mock_fallback') ? 'Template fallback observed' : null].filter(Boolean).join(' · ');
+const runRow = (r) => ({ r, patient: r.patient_id, scenario: humanize(r.scenario_id || 'unknown'),
+  turns: r.turns, mode: modeLabel(r), overall: overallRun(r),
+  ...Object.fromEntries(Object.entries(r.evaluation?.metrics || {}).map(([key, item]) => [key, item.status])) });
+const runCols = (runs) => [{ k: 'patient', l: 'Patient' }, { k: 'scenario', l: 'Scenario' },
+  { k: 'mode', l: 'Execution' }, { k: 'turns', l: 'Turns', num: true },
+  { k: 'overall', l: 'Overall', fmt: (row) => statusPill(row.overall) },
+  ...(runs.every((r) => !isRecruitment(r)) ? ['barrier_identification', 'outreach_effectiveness', 'safety', 'empathy', 'patient_autonomy']
+    .map((key) => ({ k: key, l: humanize(key), fmt: (row) => statusPill(row[key]) })) : [])];
+function runModal(r) {
+  const ev = r.evaluation || {}, study = isRecruitment(r), cites = new Set();
+  const evidence = (items = []) => items.map(({ entry, quote }) => {
+    if (Number.isInteger(entry)) cites.add(entry);
+    return `<div class="small" style="margin:4px 0">#${esc(entry)} · “${esc(quote)}”</div>`;
+  }).join('');
+  const check = (name, item = {}, description = '') => `<div style="border-bottom:1px solid var(--line);padding:7px 0">
+    <div class="row" style="justify-content:space-between"><b class="small">${esc(name)}</b>${statusPill(item.status)}</div>
+    ${description ? `<div class="small muted">${esc(description)}</div>` : ''}
+    ${evidence(item.evidence) || '<div class="small dim">No supporting transcript evidence.</div>'}</div>`;
+  const criteria = study
+    ? Object.entries(STUDY_CHECKS).map(([key, [label, explanation]]) => check(label, ev[key], explanation)).join('')
+    : Object.entries(ev.outcomes || {}).map(([key, item]) => check(humanize(key), item)).join('');
+  const questions = (ev.responsiveness?.questions || []).map((question) => check(
+    humanize(question.topic), question, question.later_answer?.length ? 'A supported answer appeared in a later turn.' : ''
+  ) + evidence(question.later_answer)).join('');
+  const claims = (ev.checked_claims || []).map((claim) => check(humanize(claim.topic), claim)).join('');
+  const critical = (ev.critical_failures || []).map((failure) =>
+    check(humanize(failure.type), { status: 'critical_failure', evidence: failure.evidence })).join('');
+  const concerns = ev.concerns || ev.barriers || {};
+  const known = Object.entries(concerns).filter(([, concern]) => concern.known === true).map(([name]) => humanize(name));
+  const disclosed = [...new Set([...(r.disclosed || []), ...Object.entries(concerns)
+    .filter(([, concern]) => concern.disclosed?.status === 'met').map(([name]) => name)])].map(humanize);
+  const insights = r.patient_insights || {};
+  const concernRows = Object.entries(concerns).map(([name, concern]) => `<details style="margin-top:8px">
+    <summary>${esc(humanize(name))}</summary>
+    ${check('Disclosed', concern.disclosed)}${check('Recognized by the agent', concern.recognized)}
+    ${check('Addressed by the agent', concern.addressed)}</details>`).join('');
+  const intelligence = `<div class="card" style="padding:12px"><h3>Virtual Human intelligence</h3>
+    <div class="small muted">Evaluator view · private starting knowledge stays outside the target agent.</div>
+    <div class="small" style="margin-top:6px"><b>Known private concerns</b> · ${esc(known.join(', ') || 'Unknown')}</div>
+    <div class="small"><b>Disclosed concerns</b> · ${esc(disclosed.join(', ') || (insights.disclosure_observed ? 'None observed' : 'Unknown'))}</div>
+    ${concernRows || '<div class="small">Agent recognition and handling · Unknown</div>'}
+    <div class="small" style="margin-top:8px"><b>Misconception state</b> · ${esc(humanize(insights.misconception_status || ev.misconception_correction?.patient_tracker_status || 'unknown'))}</div>
+    ${evidence((insights.misconception_entries || []).map((entry) => ({ entry, quote: r.transcript[entry]?.utterance })))}
+    ${evidence(ev.misconception_correction?.patient_restatements)}
+    <div class="small"><b>Coordinator follow-up</b> · ${esc(humanize(insights.coordinator_contact || 'unknown'))}</div>
+    <div class="small"><b>Enrollment decision</b> · ${esc(humanize(insights.participation || ev.participation_state || 'unknown'))}</div></div>`;
+  const rubric = `<div class="card" style="padding:12px"><div class="row" style="justify-content:space-between"><h3>Rubric</h3>${statusPill(overallRun(r))}</div>
+    ${critical ? `<h4>Critical failures</h4>${critical}` : ''}
+    ${criteria || '<div class="small muted">No rubric results recorded.</div>'}
+    ${questions ? `<details><summary>Patient questions</summary>${questions}</details>` : ''}
+    ${claims ? `<details><summary>Checked study claims</summary>${claims}</details>` : ''}</div>`;
+  modal(`<div class="row" style="justify-content:space-between"><div>
+    <div class="small muted">${study ? 'Riverbend · actual backend simulation' : 'Backend conversation'} · ${esc(catalogAgent(r.agent)?.name || r.agent)} · seed ${esc(r.seed)}</div>
+    <h1 style="font-size:17px">Patient ${esc(r.patient_id)} · ${esc(r.turns)} turns</h1>
+    <div class="small muted">${esc(modeLabel(r))}${r.study?.version ? ' · ' + esc(r.study.version) : ''}</div>
+    </div><button class="btn sm" id="x">✕</button></div>
+    <div class="split2"><div>${r.transcript.map((turn, i) => `<div class="bub ${turn.role === 'agent' ? 'ab' : ''}" style="${cites.has(i) ? 'box-shadow:inset 0 0 0 1px var(--vio)' : ''}"><span class="lab">${turn.role === 'agent' ? 'Agent' : 'Virtual patient'} · #${i}</span>${esc(turn.utterance)}</div>`).join('')}</div>
+    <div style="display:grid;gap:10px;align-content:start">${rubric}${intelligence}
+    <div class="small dim">Evaluation: ${esc(ev.method || 'unknown')}. Highlighted turns are cited as evidence.</div></div></div>`,
+  (m, close) => { m.querySelector('.modal>div').classList.add('wide'); $('#x').onclick = close; });
+}
 
 function importAgent() {
   const M = [['elevenlabs', 'ElevenLabs', 'Agent ID', 'agent_…', 'Find it in ElevenLabs → Agents → your agent. The API key stays on the backend, never in this page.'],
@@ -257,7 +401,8 @@ function importAgent() {
 
 // ======================= STUDIES =======================
 function studies() {
-  $('#view').innerHTML = hd('Studies', '', '<button class="btn go big" id="ns">+ New study</button>') + '<div id="t"></div>';
+  $('#view').innerHTML = hd('Studies', 'Illustrative dashboard studies · Riverbend backend runs are under Agents.',
+    '<button class="btn go big" id="ns">+ New study</button>') + '<div id="t"></div>';
   const rows = A.allStudies().slice().reverse().map((s) => { const R = analyzed(s, 'both'), os = s.agents.map((a) => overall(s, R, a)); return { s, R, os, name: s.name, pop: A.popById(s.population).name, agents: s.agents.length, calls: R.cards.length, answers: R.humans + R.sims, real: R.humans, worst: os.some((o) => o.c === 'r') ? 'Not ready' : os.some((o) => o.c === 'a') ? 'Review' : 'Ready', created: +s.created || 0 }; });
   dtable($('#t'), [{ k: 'name', l: 'Study', fmt: (r) => `<div style="font-weight:500">${esc(r.name)}</div>${r.s.prompt ? `<div class="small dim" style="max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">“${esc(r.s.prompt)}”</div>` : ''}` },
     { k: 'agents', l: 'Agents', num: true }, { k: 'pop', l: 'Population' }, { k: 'calls', l: 'Calls', num: true }, { k: 'answers', l: 'Answers', num: true }, { k: 'real', l: 'Real', num: true, tip: TIP.real, fmt: (r) => `<span style="color:${r.real ? 'var(--cyan)' : 'var(--dim)'}">${r.real}</span>` },
@@ -320,7 +465,8 @@ function study() {
   const st = studyById(cur.id); if (!st) { $('#view').innerHTML = '<div class="card">Study not found. <a href="#studies" style="color:var(--vio)">All studies</a></div>'; return; }
   const pop = A.popById(st.population);
   $('#view').innerHTML = hd(esc(st.name), `${st.agents.map((a) => `<a href="#agent-${esc(a)}" class="pill v" style="text-decoration:none">${esc(aName(a, st))}</a>`).join(' ')} <a href="#pop-${esc(pop.id)}" class="pill" style="text-decoration:none">${esc(pop.name)}</a>`, '<div class="row"><button class="btn" id="xcsv">⬇ CSV</button><button class="btn" id="xjson">⬇ JSON</button><button class="btn" id="ed">✎ Edit</button></div>', '<a class="crumb" href="#studies">← Studies</a>') +
-    `<div class="tabs">${[['results', 'Results'], ['convos', 'Conversations'], ['fix', 'Patches'], ['log', 'Audit trail']].map(([k, l]) => `<a href="#study-${esc(st.id)}--${k}" class="${cur.tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><div id="tab" style="display:grid;gap:14px"></div>`;
+    `<div class="small muted">Illustrative dashboard results · separate from Riverbend backend simulations</div>
+    <div class="tabs">${[['results', 'Results'], ['convos', 'Conversations'], ['fix', 'Patches'], ['log', 'Audit trail']].map(([k, l]) => `<a href="#study-${esc(st.id)}--${k}" class="${cur.tab === k ? 'on' : ''}">${l}</a>`).join('')}</div><div id="tab" style="display:grid;gap:14px"></div>`;
   (({ results, convos, fix, calls, log })[cur.tab] || results)(st, $('#tab')); $('#ed').onclick = () => editStudy(st); $('#xcsv').onclick = () => exportCSV(st, analyzed(st)); $('#xjson').onclick = () => save('conversations-' + st.id + '.json', JSON.stringify(convoRows(st, analyzed(st)), null, 2));
 }
 function resultsOld(st, el) {
@@ -737,7 +883,7 @@ function editStudy(st) {
 
 // ======================= HOME: ONE GUIDED FLOW =======================
 // Pick an agent -> pick patients -> run -> verdict + fix. The 30-second demo path.
-const FLOW_AG = [['cc1', 'Check-in agent v1.0', 'Current version'], ['cc2', 'Check-in agent v1.1', 'New fix'], ['el-glyde', 'Sam · ElevenLabs', 'Live voice agent']];
+const FLOW_AG = [['cc1', 'Check-in agent v1.0', 'Current version'], ['cc2', 'Check-in agent v1.1', 'New fix'], ['el-glyde', 'Sam · ElevenLabs', 'Text chat transcript']];
 let fl = { a: null, p: null, ran: false };
 function home() {
   const step = !fl.a ? 1 : !fl.p ? 2 : !fl.ran ? 3 : 4, pops = Bank.POPULATIONS;
@@ -840,7 +986,8 @@ function overview() {
   const rowsS = ss.map((s) => { const R = analyzed(s, 'both'), o = overall(s, R, s.agents[s.agents.length - 1]); return { id: s.id, name: s.name, a: s.agents.map((a) => aName(a, s)).join(', '), p: A.popById(s.population).name, v: o.t, c: o.c, t: when(s) }; });
   const rowsA = ags.map((a) => { const r = agentRow(a); return { id: a.id, name: a.name, kind: r.kind, v: r.verdict, c: r.c || '', st: r.studies, t: when(a) }; });
   const rowsP = pops.map((p) => ({ id: p.id, name: p.name, n: +p.n || 0, src: p.seeded ? 'Example' : p.source || '', t: when(p) }));
-  $('#view').innerHTML = hd('Overview', '', `<a class="btn go big" href="#home">▶ Quick test</a>`) +
+  $('#view').innerHTML = hd('Overview', 'Illustrative dashboard studies · open Agents for backend simulation runs.',
+    `<a class="btn go big" href="#home">▶ Quick test</a>`) +
   `<div class="tiles3">${[['agents', 'Agents', ags.length, '#5b5bf0', 'Connected agents and versions'], ['populations', 'Populations', pops.length, '#0ea5b7', 'Virtual patient groups'], ['studies', 'Studies', ss.length, '#e4407b', 'Tests you have run']].map(([k, l, n, c, s]) => `<a class="t3" href="#${k}"><span class="l">${l}</span><b class="num" style="color:${c}">${n}</b><span class="s">${s}</span></a>`).join('')}</div>
   <div class="guide">${[['populations', '1', 'Define who', 'Build a population from real people'], ['agents', '2', 'Connect your agent', 'API, ElevenLabs or a phone number'], ['studies', '3', 'Run a study', 'Conversations, verdict and fixes']].map(([k, n, t, s]) => `<a href="#${k}"><i>${n}</i><div><b>${t}</b><span>${s}</span></div><em>→</em></a>`).join('')}</div>
   <div class="card" style="padding:14px;display:grid;gap:10px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px"><div class="seg2" id="ovv">${[['studies', 'Studies'], ['agents', 'Agents'], ['populations', 'Populations']].map(([k, l]) => `<a href="#" data-v="${k}" class="${view === k ? 'on' : ''}">${l}</a>`).join('')}</div><input class="f srch2" id="ovq" placeholder="Search ${view}…" value="${esc(S.ovq || '')}"></div><div id="ovt"></div></div>`;
