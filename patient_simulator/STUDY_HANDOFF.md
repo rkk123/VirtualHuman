@@ -86,3 +86,18 @@ Each event is `{"type", "turn", "topic"?}` and is emitted **only if the final ut
 ## 7. Not done yet (deliberately deferred)
 
 Live trait editing, new challenge generation, branching search, model and effort tuning, and more personas.
+
+## 8. Agent side: a fixed script can't hold a conversation (for Krishna)
+
+**Why the earlier sample calls felt incoherent:** they were driven by a **fixed list of agent messages**, a manual harness on the patient side. Krishna's `basic` and `improved` agents are fixed scripts too. Neither can respond to what the patient says. In those calls Denise asked how long the call would take and whether she could stop, and Maria asked about costs; each time the script simply moved on. **Fixing the patient alone can't solve this.**
+
+**Proposed agent behavior (basic and skilled agents get the same briefing, model and turn budget):**
+1. **Patient first:** address the patient's latest question or concern before anything else.
+2. **Answer from the fact sheet:** defer details that need the coordinator, and say so.
+3. **Then resume:** continue the remaining call agenda, one small chunk at a time.
+4. **No repeats:** don't ask what the patient already answered, and don't re-explain topics already covered unless asked.
+5. **Clarify ambiguity:** if a reply is vague ("I'd have to see"), check gently, at most once.
+6. **Respect no:** take a no or a "not yet". Keep **coordinator follow-up** separate from **enrollment**; this call never enrolls anyone.
+7. **Track the agenda as topics,** not a list of sentences. Remaining topics: interest, what's involved, not-yet-eligible and screening, randomization, visits, costs and compensation, voluntary, questions, coordinator offer, close.
+
+**Test harness used meanwhile:** `patient_simulator/dev/responsive_test_agent.py` is a **rule-based responsive test harness, not the team's agent**. It follows the steps above with keyword rules and fact-sheet snippets, and it implements your `TargetAgent` protocol (`start` / `send_message` / `close`), so it runs through `run_simulation` unchanged. Use it as a reference for the behavior, not as the demo agent. For the demo, the skilled agent should be an LLM agent with the briefing and this guidance.

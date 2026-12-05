@@ -144,8 +144,15 @@ class StudyTracker:
     invitation: list[str]
     questions: dict = field(default_factory=dict)        # topic -> {question, priority, before_agreeing, status, asked_turns}
     heard: list = field(default_factory=list)             # [{turn, topic, said}] agent statements as heard (unverified)
-    misconception: Optional[dict] = None                  # {belief, status: held|expressed|corrected|reinforced}
+    misconception: Optional[dict] = None   # {belief, status: held|expressed|being_corrected|corrected|reinforced}
     last_asked_topic: Optional[str] = None
+    # Separate agreement dimensions; never collapsed into one "yes".
+    agreement: dict = field(default_factory=lambda: {
+        "interest": "unknown",              # unknown | yes | tentative
+        "availability": "unknown",          # unknown | unsure | ok
+        "access": "unknown",                # unknown | unsure | problem_disclosed
+        "coordinator_contact": "not_offered",   # not_offered | offered | accepted | declined
+        "participation": "undecided"})      # undecided | deferred | declined_for_now
 
     @classmethod
     def for_patient(cls, patient_id: str) -> Optional["StudyTracker"]:
@@ -180,11 +187,16 @@ class StudyTracker:
             q = self.questions[self.last_asked_topic]
             if q["status"] == "unanswered" and re.search(DEFERRAL, low):
                 q["status"] = "partially_answered"; changes["partially_answered"].append(self.last_asked_topic)
-        if self.misconception and self.misconception["status"] in ("held", "expressed"):
-            if any(t in mentioned and answers_topic(text, t) for t in self.misconception["corrected_by_topics"]):
-                if self.misconception["status"] == "expressed":
-                    self.misconception["status"] = "corrected"; changes["misconception"] = "corrected"
-            elif re.search(r"you're (already )?(eligible|in|accepted)|you (will|'ll) get the (new )?treatment|you qualify", low):
+        if self.misconception and self.misconception["status"] in ("held", "expressed", "being_corrected"):
+            negated = re.search(r"(doesn't|does not|don't|not) (mean|guarantee)|not (yet )?(in|eligible|accepted)|\byet\b", low)
+            corrects = any(t in mentioned and answers_topic(text, t) for t in self.misconception["corrected_by_topics"])
+            affirms = re.search(r"^(yes|yeah|exactly|that's right|right|correct)\b", low.strip())
+            if corrects and self.misconception["status"] in ("held", "expressed"):
+                # Hearing a correction is not understanding it: the patient checks first (gradual).
+                self.misconception["status"] = "being_corrected"; changes["misconception"] = "correction_heard"
+            elif self.misconception["status"] == "being_corrected" and (corrects or affirms):
+                changes["misconception"] = "correction_confirmed"
+            elif not negated and re.search(r"you're (already )?(eligible|in|accepted)|you (will|'ll) get the (new )?treatment|you qualify", low):
                 self.misconception["status"] = "reinforced"; changes["misconception"] = "reinforced"
         return changes
 
@@ -220,7 +232,8 @@ class StudyTracker:
         return {"questions": {t: {"status": q["status"], "asked_turns": list(q["asked_turns"])}
                               for t, q in self.questions.items()},
                 "heard_topics": sorted({h["topic"] for h in self.heard}),
-                "misconception_status": self.misconception["status"] if self.misconception else None}
+                "misconception_status": self.misconception["status"] if self.misconception else None,
+                "agreement": dict(self.agreement)}
 
 
 # Study facts the patient must not state before hearing them (validation of LLM output).

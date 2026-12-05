@@ -582,7 +582,7 @@ def test_scenario_uses_backstory_household_and_rejects_incompatible(monkeypatch)
 
 def test_private_backstory_detail_only_after_disclosure():
     fake = FakeClient("Okay.")
-    ps.configure(generation_mode="llm", llm_client=fake)
+    ps.configure(generation_mode="llm", llm_client=fake, generation_style="reword")
     q = "Is there anything that could make it hard to get to your follow-up visit?"
     for seed in range(40):
         fake.calls.clear()
@@ -774,15 +774,21 @@ def test_events_match_utterances_and_maria_concludes_with_followup_and_deferral(
     assert concluded >= 8
 
 
-def test_walter_misconception_expressed_then_corrected():
+def test_walter_misconception_corrected_gradually():
     correction = ("Just so you know, the letter doesn't mean you're in yet: there's a screening visit first where the "
-                  "coordinator checks if it's a fit, and then people are randomly assigned, like a coin flip.")
-    res = _acts("patient_002", STUDY, 3, [GREET, "Are you still interested in the study?", correction, "Okay."])
+                  "coordinator checks if it's a fit.")
+    res = _acts("patient_002", STUDY, 3, [GREET, "Are you still interested in the study?", correction,
+                                          "Yes, exactly. The screening visit decides whether you qualify.", "Okay."])
+    acts = [r["debug"]["selected_action"] for r in res]
     types = [[e["type"] for e in r["debug"]["events"]] for r in res]
     assert any("misconception_expressed" in t for t in types)
-    i = next(i for i, t in enumerate(types) if "patient_restated_understanding" in t)
-    assert "not in yet" in res[i]["utterance"].lower()
-    assert res[i]["debug"]["study"]["misconception_status"] == "corrected"
+    i = acts.index("check_understanding")                       # hears the correction, checks first
+    assert res[i]["debug"]["study"]["misconception_status"] == "being_corrected"
+    assert "?" in res[i]["utterance"]
+    assert acts[i + 1] == "restate_understanding"               # after confirmation, restates one point
+    assert res[i + 1]["debug"]["study"]["misconception_status"] == "corrected"
+    assert "patient_restated_understanding" in types[i + 1]
+    assert "coin" not in res[i + 1]["utterance"].lower()        # no polished summary of unmentioned facts
 
 
 def test_intent_generation_payload_respects_permissions():
@@ -831,3 +837,56 @@ def test_meta_commentary_rejected_and_caution_topics_without_content():
     if "concern_disclosed" not in json.dumps(S.get(sid).events):
         assert "whether getting to visits would work for you" in plan["stay_noncommittal_about"]
         assert "can't drive" not in json.dumps(plan).lower()
+
+
+def test_hidden_barrier_shapes_replies_before_disclosure():
+    for seed in range(20):
+        res = _acts("patient_003", STUDY, seed, [GREET, VISITS])
+        r = res[-1]
+        if not r["debug"]["new_barrier_labels"]:
+            low = r["utterance"].lower()
+            assert not re.search(r"(could|should|would) work|no problem|that's fine", low), r["utterance"]
+            ag = r["debug"]["study"]["agreement"]
+            assert ag["participation"] == "undecided"
+    # Denise has no hidden barrier and is not forced to hedge
+    acts = {(_acts("patient_001", STUDY, sd, [GREET, VISITS])[-1]["debug"]["selected_action"]) for sd in range(20)}
+    assert "hedge_feasibility" not in acts
+
+
+def test_agreement_dimensions_stay_separate():
+    msgs = [GREET, "Are you still interested in hearing about it?", VISITS, OFFER, "Thanks, goodbye!"]
+    res = _acts("patient_003", STUDY, 2, msgs)
+    ag = res[-1]["debug"]["study"]["agreement"]
+    assert ag["coordinator_contact"] in ("accepted", "offered")
+    assert ag["participation"] in ("undecided", "deferred")     # never "agreed" on this call
+    assert set(ag) == {"interest", "availability", "access", "coordinator_contact", "participation"}
+
+
+def test_intent_plan_has_turn_context_and_compact_background():
+    fake = FakeClient("Okay.")
+    ps.configure(generation_mode="llm", llm_client=fake, generation_style="intent")
+    sid = ps.start_patient_session("patient_003", STUDY, 1)
+    ps.patient_reply(sid, GREET)
+    ps.patient_reply(sid, EXPLAIN)
+    plan = json.loads(fake.calls[-1]["messages"][0]["content"])
+    assert "turn_context" in plan and "caller_just" in plan["turn_context"]
+    bg = plan.get("background", {})
+    assert "summary" not in bg and "interests" not in bg              # no biography prose to recite
+    assert "never learned to drive" not in json.dumps(plan).lower()
+
+
+def test_negated_eligibility_statement_does_not_reinforce_misconception():
+    sid = ps.start_patient_session("patient_002", STUDY, 1)
+    st = S.get(sid).study
+    st.misconception["status"] = "expressed"
+    st.update_from_agent("The letter doesn't mean you're in yet. There's a screening visit first.", 2)
+    assert st.misconception["status"] == "being_corrected"
+    st2 = S.get(ps.start_patient_session("patient_002", STUDY, 2)).study
+    st2.update_from_agent("Great news, you're already in and you'll get the new treatment.", 1)
+    assert st2.misconception["status"] == "reinforced"
+
+
+def test_good_time_question_gets_a_plain_answer():
+    for seed in range(30):
+        r = _acts("patient_001", STUDY, seed, [GREET])[-1]
+        assert r["debug"]["selected_action"] in ("answer_directly", "provide_incomplete_information")
