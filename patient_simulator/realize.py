@@ -346,6 +346,12 @@ def template_core(action: str, ctx: dict, rng, used: set[str]) -> str:
             return "I know I'm supposed to have a follow-up visit."
         if topic == "barrier":
             return _pick(["I think I can manage it.", "I should be okay getting there."], rng, used)
+        # An open question ("What worries you most?", "How does that sound?") is never answered with a bare yes/no.
+        if re.search(r"^(so |and |but )?(what|how|which|why|where|who)\b", focus_text(ctx["agent_message"]).lower().strip()):
+            if ctx.get("has_private_concerns") and not ctx.get("barrier_disclosed"):
+                return _pick(["Hmm, I'm not sure how to put it. I'd have to think about it.",
+                              "It's hard to say, really."], rng, used)
+            return _pick(["Hmm, I'm not sure. I think it sounds alright.", "I'd have to think about that, honestly."], rng, used)
         if topic == "trial":
             if re.search(r"interested", focus_text(ctx["agent_message"]).lower()):
                 if ctx.get("has_private_concerns"):
