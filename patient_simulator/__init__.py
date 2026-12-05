@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from patient_simulator import session as _session
+from patient_simulator.backstory import load_backstory
 from patient_simulator.config import configure, get_config, reset_config
 from patient_simulator.registry import UnknownPatientError, all_patients
 from patient_simulator.scenarios import (REGISTRY as _SCENARIOS, IncompatibleScenarioError, UnknownScenarioError,
@@ -83,4 +84,5 @@ def compatible_scenarios(patient_id: str) -> list[str]:
     if patient_id not in pats:
         raise UnknownPatientError(f"unknown patient_id {patient_id!r}")
     prof = pats[patient_id]["profile"]
-    return [sid for sid, s in _SCENARIOS.items() if s.compatible(prof)[0]]
+    bs = load_backstory(patient_id)
+    return [sid for sid, s in _SCENARIOS.items() if s.compatible(prof, bs)[0]]

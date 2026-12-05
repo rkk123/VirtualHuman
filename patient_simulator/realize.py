@@ -385,6 +385,16 @@ LLM_SYSTEM = (
 )
 
 
+LLM_BACKSTORY_ADDENDUM = (
+    " You also get BACKSTORY: fictional, persistent life context for this person. Use it to sound like this specific "
+    "person: their way of speaking (example_utterances show style only; never copy them), and, only when it is "
+    "directly relevant to the agent's question, at most one brief everyday detail (a relationship, routine or "
+    "practical circumstance). Never recite the biography, never add medical facts from it, never repeat a detail or "
+    "anecdote already mentioned earlier in the conversation, and keep relationships and circumstances consistent "
+    "with it. The selected action and the draft's content always come first."
+)
+
+
 def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+(?:\.\d+)?", text or ""))
 
@@ -411,7 +421,7 @@ def validate_llm_output(text: str, draft: str, permitted: list[str], withheld_ma
 
 def llm_realize(client: Any, model: str, timeout_s: float, *, action: str, draft: str, permitted: list[str],
                 persona_cues: list[str], history: list[dict], agent_message: str,
-                withheld_markers: list[str]) -> tuple[Optional[str], Optional[str]]:
+                withheld_markers: list[str], backstory: Optional[dict] = None) -> tuple[Optional[str], Optional[str]]:
     """Return (utterance, failure_reason). On any failure utterance is None and the caller falls back."""
     if client is None:
         try:
@@ -431,11 +441,13 @@ def llm_realize(client: Any, model: str, timeout_s: float, *, action: str, draft
         "agent_message": agent_message,
         "draft": draft,
     }
+    if backstory:
+        payload["backstory"] = backstory
     try:
         resp = client.beta.messages.create(
             model=model,
             max_tokens=2000,
-            system=LLM_SYSTEM,
+            system=LLM_SYSTEM + (LLM_BACKSTORY_ADDENDUM if backstory else ""),
             output_config={"effort": "low"},
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
@@ -446,7 +458,8 @@ def llm_realize(client: Any, model: str, timeout_s: float, *, action: str, draft
     if getattr(resp, "stop_reason", None) == "refusal":
         return None, "llm_refusal"
     text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text").strip().strip('"')
-    reason = validate_llm_output(text, draft, permitted, withheld_markers, agent_message)
+    extra = [json.dumps(backstory)] if backstory else []   # numbers from the backstory are allowed
+    reason = validate_llm_output(text, draft, permitted + extra, withheld_markers, agent_message)
     if reason:
         return None, reason
     return text, None

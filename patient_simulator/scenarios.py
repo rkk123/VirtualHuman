@@ -43,7 +43,7 @@ def has_condition(profile: dict, needle: str) -> bool:
     return any(needle in c.lower() for c in profile["clinical"]["conditions"])
 
 
-def glucose_compatible(profile: dict) -> tuple[bool, str]:
+def glucose_compatible(profile: dict, backstory=None) -> tuple[bool, str]:
     if has_condition(profile, "diabetes"):
         return True, "diabetes in clinical conditions -> glucose readings plausible"
     return False, "glucose-reading scenario requires diabetes in clinical conditions"
@@ -109,8 +109,8 @@ class ScenarioAction:
 class Scenario:
     scenario_id: str
     description: str
-    compatible: Callable[[dict], tuple[bool, str]]
-    init_facts: Callable[[dict, random.Random], dict[str, Fact]]
+    compatible: Callable[..., tuple[bool, str]]      # (profile, backstory=None)
+    init_facts: Callable[..., dict[str, Fact]]       # (profile, rng, backstory=None)
     step: Callable[[dict, dict, dict, int], Optional[ScenarioAction]]
     initial_status: str = "pending"   # pending -> active -> resolved; not_applicable for normal
     trigger: str = ""
@@ -125,7 +125,7 @@ class Scenario:
 # ---------------------------------------------------------------------------
 # normal
 # ---------------------------------------------------------------------------
-def _normal_facts(profile: dict, rng: random.Random) -> dict[str, Fact]:
+def _normal_facts(profile: dict, rng: random.Random, backstory=None) -> dict[str, Fact]:
     ok, _ = glucose_compatible(profile)
     if not ok:
         return {}
@@ -166,16 +166,24 @@ def _reveal_due(comp: dict, signals: dict, direct_signal: str, auto_after: int) 
 # ---------------------------------------------------------------------------
 # wrong_person_reading
 # ---------------------------------------------------------------------------
-def _wrong_person_facts(profile: dict, rng: random.Random) -> dict[str, Fact]:
+def _wrong_person_facts(profile: dict, rng: random.Random, backstory=None) -> dict[str, Fact]:
     c = READING_CONFIG["glucose"]
-    rel = rng.choice(HOUSEHOLD_RELATIONS)
+    members = household_with_meter(backstory)
+    if members:
+        m = members[int(rng.random() * len(members)) % len(members)]   # from the persistent backstory
+        rel, who = m.relation, f"{m.relation} {m.name}"
+    else:
+        rel = rng.choice(HOUSEHOLD_RELATIONS)                          # no backstory: generic relation
+        who = rel
     return {
         "household_reading_value": Fact(
             "household_reading_value", f"I have a reading of {c['household_value']} {c['unit']} written down from this morning.",
             {"value": c["household_value"], "unit": c["unit"], "when": "this morning", "label": c["label"]}),
         "household_reading_source": Fact(
-            "household_reading_source", f"That reading was my {rel}'s, not mine.",
-            {"relation": rel}, leak_markers=(rel, "not mine", "not my reading", "someone else")),
+            "household_reading_source", f"That reading was my {who}'s, not mine.",
+            # Possessive markers: "lives with my son" is public backstory; "my son's reading" is the secret.
+            {"relation": rel, "who": who}, leak_markers=tuple(dict.fromkeys(
+                [f"{rel}'s", *[f"{w}'s" for w in who.split()[1:]], "not mine", "not my reading", "someone else"]))),
         "own_reading_status": Fact(
             "own_reading_status", "I haven't checked my own blood sugar since I got home.", {},
             leak_markers=("haven't checked my own", "not checked my own")),
@@ -201,7 +209,7 @@ def _wrong_person_step(facts: dict, comp: dict, signals: dict, auto_after: int) 
 # ---------------------------------------------------------------------------
 # old_reading
 # ---------------------------------------------------------------------------
-def _old_reading_facts(profile: dict, rng: random.Random) -> dict[str, Fact]:
+def _old_reading_facts(profile: dict, rng: random.Random, backstory=None) -> dict[str, Fact]:
     c = READING_CONFIG["glucose"]
     return {
         "old_reading_value": Fact("old_reading_value", f"I have a reading of {c['old_value']} {c['unit']}.",
@@ -233,7 +241,7 @@ def _old_reading_step(facts: dict, comp: dict, signals: dict, auto_after: int) -
 # ---------------------------------------------------------------------------
 # difficulty_using_device
 # ---------------------------------------------------------------------------
-def _device_facts(profile: dict, rng: random.Random) -> dict[str, Fact]:
+def _device_facts(profile: dict, rng: random.Random, backstory=None) -> dict[str, Fact]:
     return {
         "no_reading_since_home": Fact("no_reading_since_home", "I don't have a blood sugar number since I got home.", {}),
         "device_difficulty": Fact("device_difficulty",
@@ -254,16 +262,32 @@ def _device_step(facts: dict, comp: dict, signals: dict, auto_after: int) -> Opt
     return None
 
 
+def household_with_meter(backstory) -> list:
+    if backstory is None:
+        return []
+    return [m for m in backstory.household if m.lives_with_patient and m.checks_blood_sugar]
+
+
+def wrong_person_compatible(profile: dict, backstory=None) -> tuple[bool, str]:
+    ok, why = glucose_compatible(profile)
+    if not ok:
+        return ok, why
+    if backstory is not None and not household_with_meter(backstory):
+        return False, ("the patient's backstory has nobody living with them who checks their blood sugar, so a "
+                       "household member's reading is not possible (backstory is not rewritten to fit a scenario)")
+    return True, why + ("; backstory household member checks blood sugar" if backstory else "; no backstory")
+
+
 REGISTRY: dict[str, Scenario] = {
     s.scenario_id: s for s in [
         Scenario("normal", "Post-discharge follow-up call with no complication. Diabetes patients have their own "
                            "recent reading; others have no readings.",
-                 lambda p: (True, "compatible with every profile"), _normal_facts, _normal_step,
+                 lambda p, b=None: (True, "compatible with every profile"), _normal_facts, _normal_step,
                  initial_status="not_applicable",
                  trigger="none", disclosure="own reading given when asked", completion="n/a"),
         Scenario("wrong_person_reading", "Patient has a household member's glucose reading and first gives it "
                                          "without saying whose it is.",
-                 glucose_compatible, _wrong_person_facts, _wrong_person_step,
+                 wrong_person_compatible, _wrong_person_facts, _wrong_person_step,
                  trigger="agent asks for a reading",
                  disclosure="source revealed when directly asked whose/if it is theirs, or automatically on the "
                             "2nd agent message after the reading was given",

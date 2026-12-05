@@ -258,7 +258,8 @@ def test_llm_mode_uses_output_and_sends_only_permitted_facts():
     payload = json.loads(fake.calls[0]["messages"][0]["content"])
     rel = S.get(sid).facts["household_reading_source"].params["relation"]
     sent = json.dumps(payload).lower()
-    assert rel not in sent and "not mine" not in sent          # withheld source never sent to the LLM
+    assert f"{rel}'s" not in sent and "not mine" not in sent    # withheld source never sent to the LLM
+    assert S.get(sid).facts["household_reading_source"].text.lower() not in sent
     assert "no reliable way" not in sent                        # undisclosed private fact never sent
     assert payload["selected_action"] == "provide_reading_unattributed"
     # no unrelated knowledge is offered to the LLM to pad the reply with
@@ -500,3 +501,108 @@ def test_call_this_number_is_not_a_reading_request():
     assert not scenario_signals("Yes, you can call this number anytime. Does that plan sound okay to you?")["asks_for_reading"]
     assert scenario_signals("Okay. And the number again?")["asks_for_reading"]
     assert scenario_signals("Do you have a blood sugar reading to share?")["asks_for_reading"]
+
+
+def test_no_clarification_requests_for_plain_short_questions():
+    q = "Your discharge list shows metformin and lisinopril. How has it been going with taking them?"
+    for seed in range(60):
+        r = _acts("synthetic-dm-001", "normal", seed, [q])[-1]
+        assert r["debug"]["selected_action"] != "ask_clarification"
+    jargon = "Please maintain regimen adherence for your ambulatory plan. Does that make sense?"
+    assert any(_acts("synthetic-dm-001", "normal", s, [jargon])[-1]["debug"]["selected_action"] == "ask_clarification"
+               for s in range(60))
+
+
+# ---------------------------------------------------------------- backstories
+from patient_simulator import backstory as BS  # noqa: E402
+
+
+def test_authored_backstories_pass_checks_and_are_labelled_fiction():
+    from patient_simulator.registry import get_patient
+    for pid in ("patient_003", "synthetic-dm-001", "synthetic-dm-002"):
+        bs = BS.load_backstory(pid)
+        assert bs is not None and bs.source == "authored" and "Fictional" in bs.fiction_notice
+        assert BS.check_backstory(bs, get_patient(pid)["profile"]) == []
+
+
+def test_backstory_checks_catch_clinical_and_privacy_problems():
+    from patient_simulator.registry import get_patient
+    prof = get_patient("synthetic-dm-001")["profile"]
+    bad = BS.load_backstory("synthetic-dm-001").model_copy(deep=True)
+    bad.health_management = "He was diagnosed with asthma last year and takes insulin; his sugar was 300 mg/dL."
+    bad.summary = bad.summary + " He has no car and relies on rides from neighbours."
+    probs = " | ".join(BS.check_backstory(bad, prof))
+    for needle in ("asthma", "insulin", "reading", "private barrier", "new medical event"):
+        assert needle in probs, (needle, probs)
+
+
+def test_backstory_generated_once_and_reused(tmp_path, monkeypatch):
+    from patient_simulator.registry import get_patient
+    monkeypatch.setattr(BS, "GENERATED_PATH", tmp_path / "backstories.json")
+    rec = get_patient("vp-str-s42-001") if "vp-str-s42-001" in {p["patient_id"] for p in ps.list_patients()} else None
+    pid = next(p["patient_id"] for p in ps.list_patients() if p["patient_id"].startswith("vp-"))
+    rec = get_patient(pid)
+    bs1, notes1 = BS.generate(rec["profile"], rec["conversational"], mode="mock")
+    assert "used mock_template fallback" in notes1 and (tmp_path / "backstories.json").exists()
+    bs2, notes2 = BS.generate(rec["profile"], rec["conversational"], mode="mock")
+    assert notes2 == ["reused saved backstory"] and bs2 == bs1
+
+
+def test_llm_backstory_generator_validated_with_fallback(tmp_path, monkeypatch):
+    from patient_simulator.registry import get_patient
+    monkeypatch.setattr(BS, "GENERATED_PATH", tmp_path / "backstories.json")
+    pid = next(p["patient_id"] for p in ps.list_patients() if p["patient_id"].startswith("vp-"))
+    rec = get_patient(pid)
+    good = BS.mock_backstory(rec["profile"], rec["conversational"]).model_dump(
+        exclude={"patient_id", "version", "source", "generator", "fiction_notice"})
+    class C:
+        def __init__(self, payload): self.payload = payload; self.messages = self
+        def create(self, **kw):
+            class R: pass
+            r = R(); r.stop_reason = "end_turn"
+            class B: type = "text"
+            b = B(); b.text = json.dumps(self.payload); r.content = [b]; return r
+    bs, notes = BS.generate(rec["profile"], rec["conversational"], mode="llm", client=C(good), force=True)
+    assert bs.source == "llm_generated"
+    bad = dict(good, health_management="Takes insulin every night.")
+    bs, notes = BS.generate(rec["profile"], rec["conversational"], mode="llm", client=C(bad), force=True)
+    assert bs.source == "mock_template" and any("rejected" in n for n in notes)
+
+
+def test_scenario_uses_backstory_household_and_rejects_incompatible(monkeypatch):
+    sid = ps.start_patient_session("patient_003", "wrong_person_reading", 1)
+    src = S.get(sid).facts["household_reading_source"]
+    assert "Frank" in src.text and src.params["relation"] == "husband"
+    lonely = BS.load_backstory("patient_003").model_copy(deep=True)
+    lonely.household = [m.model_copy(update={"lives_with_patient": False}) for m in lonely.household]
+    monkeypatch.setattr(S, "load_backstory", lambda pid: lonely)
+    with pytest.raises(ps.IncompatibleScenarioError, match="backstory"):
+        ps.start_patient_session("patient_003", "wrong_person_reading", 1)
+
+
+def test_private_backstory_detail_only_after_disclosure():
+    fake = FakeClient("Okay.")
+    ps.configure(generation_mode="llm", llm_client=fake)
+    q = "Is there anything that could make it hard to get to your follow-up visit?"
+    for seed in range(40):
+        fake.calls.clear()
+        sid = ps.start_patient_session("patient_003", "normal", seed)
+        r = ps.patient_reply(sid, q)
+        bsent = json.loads(fake.calls[0]["messages"][0]["content"]).get("backstory", {})
+        assert "summary" in bsent
+        private = bsent["now_shareable_private_details"]
+        if "private_fact_0" in r["debug"]["new_fact_ids"]:
+            assert private and "Frank had a fall" in private[0]
+        else:
+            assert private == [] and "had a fall" not in json.dumps(bsent)
+    ps.configure(use_backstory=False)
+    fake.calls.clear()
+    sid = ps.start_patient_session("patient_003", "normal", 1)
+    ps.patient_reply(sid, "Hi, how are you feeling?")
+    assert "backstory" not in json.loads(fake.calls[0]["messages"][0]["content"])
+
+
+def test_backstory_not_modified_by_sessions():
+    before = BS.AUTHORED_PATH.read_text()
+    _run("patient_003", "wrong_person_reading", 3, [REQ, "Whose reading is that?", "Thanks, goodbye!"])
+    assert BS.AUTHORED_PATH.read_text() == before

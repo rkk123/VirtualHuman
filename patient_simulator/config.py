@@ -28,6 +28,7 @@ class SimulatorConfig:
     max_turns: int = 12                      # patient replies before the session ends
     policy_temperature: float = 1.0
     auto_reveal_after: int = 2               # agent messages after a complication fact before auto-reveal
+    use_backstory: bool = True               # give the LLM realizer the patient's saved backstory (llm mode only)
     llm_client: Any = field(default=None, compare=False, repr=False)  # injectable (tests); else SDK client
 
 
@@ -39,6 +40,8 @@ def _from_env(base: SimulatorConfig) -> SimulatorConfig:
         kw["patients_path"] = Path(os.environ["PATIENT_SIM_PATIENTS"])
     if os.environ.get("PATIENT_SIM_LLM_MODEL"):
         kw["llm_model"] = os.environ["PATIENT_SIM_LLM_MODEL"]
+    if os.environ.get("PATIENT_SIM_BACKSTORY"):
+        kw["use_backstory"] = os.environ["PATIENT_SIM_BACKSTORY"].strip().lower() not in ("0", "false", "no", "off")
     if os.environ.get("PATIENT_SIM_MAX_TURNS"):
         kw["max_turns"] = int(os.environ["PATIENT_SIM_MAX_TURNS"])
     return replace(base, **kw)

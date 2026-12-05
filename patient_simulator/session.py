@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import re
 import json
 import random
 import threading
@@ -33,6 +34,7 @@ from population import behavior_policy as BP
 
 from patient_simulator import realize as R
 from patient_simulator.config import SimulatorConfig, get_config
+from patient_simulator.backstory import Backstory, load_backstory
 from patient_simulator.registry import get_patient
 from patient_simulator.scenarios import (IncompatibleScenarioError, Scenario, ScenarioAction, get_scenario,
                                          scenario_signals)
@@ -73,6 +75,7 @@ class PatientSession:
     last_patient_action: Optional[str] = None
     med_status: str = "taking"           # session-level authored fact: "taking" | "unsure"
     plan: list = field(default_factory=list)   # what the patient took away from the call (for teach-back)
+    backstory: Optional[Backstory] = None      # persistent fiction snapshot (never modified in a session)
 
 
 _sessions: dict[str, PatientSession] = {}
@@ -88,14 +91,15 @@ def start(patient_id: str, scenario_id: str = "normal", seed: int = 0) -> str:
     scenario = get_scenario(scenario_id)
     rec = get_patient(patient_id)                    # raises UnknownPatientError
     profile = rec["profile"]
-    ok, why = scenario.compatible(profile)
+    backstory = load_backstory(patient_id)          # persistent fiction, may be None
+    ok, why = scenario.compatible(profile, backstory)
     if not ok:
         raise IncompatibleScenarioError(f"{scenario_id!r} is not compatible with {patient_id!r}: {why}")
     cfg = get_config()
     # Reply RNG depends on (seed, patient) only, so normal and complication runs of the same patient behave
     # identically until the complication triggers. Scenario facts use their own stream.
     rng = random.Random(BP.run_seed(seed, patient_id))
-    facts = scenario.init_facts(profile, random.Random(BP.run_seed(seed, f"{patient_id}:facts:{scenario_id}")))
+    facts = scenario.init_facts(profile, random.Random(BP.run_seed(seed, f"{patient_id}:facts:{scenario_id}")), backstory)
     # Session-level authored fact, independent of traits: is the patient unsure how to take their medications?
     # Drawn from its own stream (30% unsure); established at start, never changed.
     med_status = "unsure" if random.Random(BP.run_seed(seed, f"{patient_id}:medstatus")).random() < 0.3 else "taking"
@@ -105,7 +109,7 @@ def start(patient_id: str, scenario_id: str = "normal", seed: int = 0) -> str:
             session_id=sid, patient_id=patient_id, scenario=scenario, seed=seed, config=cfg,
             profile_json=json.dumps(profile, sort_keys=True), profile=profile,
             conversational=dict(rec.get("conversational") or {}), facts=facts, rng=rng,
-            state=BP.initial_state(profile), med_status=med_status,
+            state=BP.initial_state(profile), med_status=med_status, backstory=backstory,
             complication={"status": scenario.initial_status, "agent_msgs_since_trigger": 0,
                           "events": [], "disclosed": []},
         )
@@ -189,6 +193,14 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
     allowed = set(R.ALLOWED_BY_ACT.get(act, R.ALLOWED_BY_ACT["question"]))
     if act == "question" and R.topic_of(msg) != "feeling":
         allowed.discard("seek_reassurance")   # worry fits "how are you", not other questions
+    # Asking for clarification needs a reason: jargon, a long or multi-part message, or low literacy
+    # facing a longer message. Plain, short questions get answered.
+    words = len(re.findall(r"\w+", msg))
+    lit = s.profile["behavior"].get("health_literacy_proxy")
+    lit = 0.5 if lit is None else lit
+    warranted = bool(sig.get("jargon")) or msg.count("?") >= 2 or words > 35 or (lit < 0.35 and words > 22)
+    if not warranted:
+        allowed.discard("ask_clarification")
     if act == "question" and R.topic_of(msg) not in ("medication", "followup", "teachback"):
         allowed.discard("forget_detail")      # forgetting fits questions about details from the hospital stay
     if s.last_patient_action and (s.last_patient_action not in R.ANSWERS or s.last_patient_action == "ask_clarification"):
@@ -203,6 +215,17 @@ def _policy(s: PatientSession, sig: dict, agent_message: str, act: str, follow_u
                      conversational=s.conversational,
                      config=BP.PolicyConfig(temperature=s.config.policy_temperature),
                      allowed_actions=allowed, logit_offsets=offsets)
+
+
+def _backstory_for_turn(s: PatientSession, released_ids: set) -> Optional[dict]:
+    """Public backstory always; a private detail only once its linked private fact is disclosed/released."""
+    if not (s.backstory and s.config.use_backstory):
+        return None
+    allowed = {i for i in range(len(s.profile["knowledge"].get("private_facts", [])))
+               if _private_fact_id(i) in s.disclosed_fact_ids or _private_fact_id(i) in released_ids}
+    view = s.backstory.public_view()
+    view["now_shareable_private_details"] = s.backstory.permitted_private(allowed)
+    return view
 
 
 def reply(session_id: str, agent_message: str) -> dict[str, Any]:
@@ -289,7 +312,8 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
         text, fallback = R.llm_realize(
             s.config.llm_client, s.config.llm_model, s.config.llm_timeout_s, action=action, draft=draft,
             permitted=permitted, persona_cues=R.persona_cues(s.profile, s.conversational), history=s.history,
-            agent_message=agent_message, withheld_markers=_withheld_markers(s, released_ids))
+            agent_message=agent_message, withheld_markers=_withheld_markers(s, released_ids),
+            backstory=_backstory_for_turn(s, released_ids))
         if text:
             utterance, mode = text, "llm"
         else:
@@ -342,6 +366,8 @@ def reply(session_id: str, agent_message: str) -> dict[str, Any]:
         "state_after": copy.deepcopy(s.state),
         "signals": sorted(k for k, v in sig.items() if v),
         "dialogue_act": act,
+        "backstory": (s.backstory.source if s.backstory else None),
+        "backstory_used": bool(s.backstory and s.config.use_backstory and mode == "llm"),
         "end_reason": s.end_reason,
         "policy_version": BP.POLICY_VERSION,
     }
